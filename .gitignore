@@ -8,3 +8,4 @@ infra/.terraform/
 infra/*.tfstate*
 infra/*.tfvars
 mlflow.db
+infra/tfplan
