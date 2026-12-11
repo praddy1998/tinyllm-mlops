@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+data/
+artifacts/
+mlruns/
+mlartifacts/
+infra/.terraform/
+infra/*.tfstate*
+infra/*.tfvars
+mlflow.db

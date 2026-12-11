@@ -1,0 +1,68 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  train-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --extra train
+      - run: uv run pytest -q
+      - name: Train
+        run: uv run python -m tinyllm.train --steps 1500 --eval-every 250
+      - name: Eval gate
+        run: uv run python -m tinyllm.evaluate --max-val-loss 2.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: artifacts/model
+
+  e2e-kind:
+    needs: train-eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: artifacts/model
+      - run: docker build -t tinyllm:ci -f serve/Dockerfile .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: tinyllm
+      - run: scripts/kind-up.sh
+      - run: IMAGE=tinyllm:ci scripts/deploy.sh
+
+  publish:
+    needs: e2e-kind
+    if: github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: artifacts/model
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload model to S3
+        run: aws s3 sync artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/${{ github.sha }}/"
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Push image to ECR
+        run: |
+          image="${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}"
+          docker build -t "$image" -f serve/Dockerfile .
+          docker push "$image"
