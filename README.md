@@ -23,7 +23,8 @@ flowchart LR
 |---|---|
 | Training | 0.8M-parameter decoder-only transformer on Tiny Shakespeare, CPU, MPS or CUDA |
 | Experiment tracking | MLflow params, loss curves and model artifacts per run |
-| Quality gates | `tinyllm/evaluate.py` fails on validation-loss regression; `scripts/loadtest.py` fails on any error or p95 over 1500 ms |
+| Quality gates | `tinyllm/evaluate.py` fails if val_loss is over 2.0 or worse than the published model by more than 0.05; `scripts/loadtest.py` fails on any error or p95 over 1500 ms |
+| API guardrails | `tinyllm/request.py` validates every request and returns 400 with a reason; prompts capped at 4096 characters |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
 | Kubernetes | KServe Standard mode on kind, HPA scaling 1-3 replicas at 60% CPU |
 | Monitoring | Prometheus PodMonitor on KServe metrics, Grafana dashboard for traffic, latency, replicas, CPU and throttling |
@@ -87,6 +88,28 @@ cpu:  66%/60%  replicas=3
 make monitoring-up
 kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80   # http://localhost:3000, dashboard "tinyllm serving"
 ```
+
+## Eval and guardrails
+
+**Regression gate.** Every main build publishes its model to `s3://<bucket>/models/latest/`. The next build, on main or a pull request, downloads it through a read-only OIDC role and fails if the new model's val_loss is more than 0.05 worse. Both models are scored on the same fixed validation batches. The run summary shows the table:
+
+| check | value | limit | result |
+|---|---|---|---|
+| val_loss | 1.713 | 2.0 | pass |
+| vs baseline (1.713) | +0.000 | +0.05 | pass |
+
+A deliberately undertrained model (100 steps) fails it with +0.785.
+
+**Request validation.** Bad input gets a 400 with the reason instead of a 500 stack trace:
+
+| Request body | Response |
+|---|---|
+| `{"max_new_tokens": "abc"}` | 400 `max_new_tokens must be an integer from 1 to 1000` |
+| `{"temperature": 0}` | 400 `temperature must be a number from 0.05 to 5` |
+| `[1]` | 400 `body must be a JSON object` |
+| 5000-character prompt | 400 `prompt is longer than 4096 characters` |
+
+Only the last 128 characters of a prompt reach the model, its context size.
 
 ## Run locally
 

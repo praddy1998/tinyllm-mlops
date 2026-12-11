@@ -11,6 +11,9 @@ permissions:
 jobs:
   train-eval:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -18,8 +21,16 @@ jobs:
       - run: uv run pytest -q
       - name: Train
         run: uv run python -m tinyllm.train --steps 1500 --eval-every 250
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: vars.AWS_READ_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true
+        with:
+          role-to-assume: ${{ vars.AWS_READ_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Download baseline model
+        if: vars.AWS_READ_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true
+        run: aws s3 cp --recursive "s3://${{ vars.MODEL_BUCKET }}/models/latest/" artifacts/baseline
       - name: Eval gate
-        run: uv run python -m tinyllm.evaluate --max-val-loss 2.0
+        run: uv run python -m tinyllm.evaluate --max-val-loss 2.0 --baseline-dir artifacts/baseline
       - uses: actions/upload-artifact@v4
         with:
           name: model
@@ -60,7 +71,9 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Upload model to S3
-        run: aws s3 sync artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/${{ github.sha }}/"
+        run: |
+          aws s3 sync artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/${{ github.sha }}/"
+          aws s3 cp --recursive artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/latest/"
       - uses: aws-actions/amazon-ecr-login@v2
       - name: Push image to ECR
         run: |

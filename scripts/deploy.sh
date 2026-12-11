@@ -4,10 +4,14 @@ set -euo pipefail
 CLUSTER="${CLUSTER:-tinyllm}"
 IMAGE="${IMAGE:-tinyllm:local}"
 
-kind load docker-image "$IMAGE" --name "$CLUSTER"
-sed "s|image: .*|image: $IMAGE|" k8s/inferenceservice.yaml | kubectl apply -f -
-kubectl rollout restart deploy/tinyllm-predictor 2>/dev/null || true
+# Tag by content: KServe reverts `rollout restart`, so only a new image reference rolls out new pods.
+TAG="${IMAGE%%:*}:$(docker image inspect -f '{{.Id}}' "$IMAGE" | cut -c8-19)"
+docker tag "$IMAGE" "$TAG"
+kind load docker-image "$TAG" --name "$CLUSTER"
+sed "s|image: .*|image: $TAG|" k8s/inferenceservice.yaml | kubectl apply -f -
 kubectl wait isvc/tinyllm --for=condition=Ready --timeout=300s
+# The InferenceService stays Ready during a rollout; wait until old pods are gone.
+kubectl rollout status deploy/tinyllm-predictor --timeout=300s
 
 kubectl port-forward svc/tinyllm-predictor 8080:80 >/dev/null &
 PF=$!
