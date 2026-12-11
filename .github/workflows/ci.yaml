@@ -39,7 +39,8 @@ jobs:
         with:
           cluster_name: tinyllm
       - run: scripts/kind-up.sh
-      - run: IMAGE=tinyllm:ci scripts/deploy.sh
+      - name: Deploy, smoke test and load-test gate
+        run: IMAGE=tinyllm:ci LOADTEST=1 scripts/deploy.sh
 
   publish:
     needs: e2e-kind

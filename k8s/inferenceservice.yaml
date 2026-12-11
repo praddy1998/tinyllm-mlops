@@ -15,6 +15,9 @@ spec:
       - name: kserve-container
         image: tinyllm:local
         imagePullPolicy: IfNotPresent
+        env:
+          # PyTorch defaults to one thread per node core; above the CPU limit they get throttled.
+          - {name: OMP_NUM_THREADS, value: "1"}
         resources:
           requests: {cpu: 500m, memory: 512Mi}
           limits: {cpu: "1", memory: 1Gi}

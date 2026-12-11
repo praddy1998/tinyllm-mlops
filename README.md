@@ -1,14 +1,20 @@
 # tinyllm-mlops
 
-End-to-end MLOps pipeline for a small character-level GPT: train, track, gate, package, deploy to Kubernetes with autoscaling, and publish versioned artifacts to AWS. Everything runs on a laptop CPU, a free GitHub Actions runner, and AWS free-tier services.
+[![ci](https://github.com/praddy1998/tinyllm-mlops/actions/workflows/ci.yaml/badge.svg)](https://github.com/praddy1998/tinyllm-mlops/actions/workflows/ci.yaml)
 
-```
- train (PyTorch) ──► MLflow run ──► eval gate ──► Docker image ──► KServe on kind ──► smoke test
-   tinyllm/train.py   mlruns/      val_loss<2.0    serve/         HPA on CPU           scripts/deploy.sh
-                                                     │
-                                  main branch only   ▼
-                              GitHub OIDC ──► S3 (model per commit) + ECR (image per commit)
-                                               provisioned by Terraform, with a budget alarm
+End-to-end MLOps pipeline for a small character-level GPT: train, track, gate, package, deploy to Kubernetes with autoscaling, load-test, and publish versioned artifacts to AWS. Everything runs on a laptop CPU, a free GitHub Actions runner, and AWS free-tier services.
+
+```mermaid
+flowchart LR
+  A[Train<br/>PyTorch] --> B[MLflow<br/>params, loss, artifacts]
+  B --> C{Eval gate<br/>val_loss < 2.0}
+  C --> D[Docker image]
+  D --> E[KServe on kind<br/>HPA 1-3 replicas]
+  E --> F{Smoke + load gate<br/>p95 < 1500 ms}
+  F -->|main only, GitHub OIDC| G[(S3<br/>model per commit)]
+  F -->|main only, GitHub OIDC| H[(ECR<br/>image per commit)]
+  T[Terraform] -.provisions.-> G & H
+  T -.-> I[IAM OIDC role<br/>+ $5 budget alert]
 ```
 
 ## What it shows
@@ -17,12 +23,50 @@ End-to-end MLOps pipeline for a small character-level GPT: train, track, gate, p
 |---|---|
 | Training | 0.8M-parameter decoder-only transformer on Tiny Shakespeare, CPU, MPS or CUDA |
 | Experiment tracking | MLflow params, loss curves and model artifacts per run |
-| Quality gate | `tinyllm/evaluate.py` fails the pipeline if validation loss regresses |
+| Quality gates | `tinyllm/evaluate.py` fails on validation-loss regression; `scripts/loadtest.py` fails on any error or p95 over 1500 ms |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
 | Kubernetes | KServe Standard mode on kind, HPA scaling 1-3 replicas at 60% CPU |
-| CI/CD | GitHub Actions: tests → train → eval gate → kind e2e → publish |
+| CI/CD | GitHub Actions: tests, train, eval gate, kind e2e with load test, publish |
 | Cloud | Terraform: S3 (versioned, private), ECR (immutable tags, scan on push), IAM role for GitHub OIDC, AWS Budget alert |
 | Security | No long-lived AWS keys; the publish role can only be assumed from `main` of this repo |
+
+## Results
+
+Validation loss of the 1500-step CPU run (4 min on an M3 Pro), logged to MLflow:
+
+```mermaid
+xychart-beta
+  title "Validation loss"
+  x-axis "step" [250, 500, 750, 1000, 1250, 1500]
+  y-axis "loss" 1.6 --> 2.2
+  line [2.131, 1.913, 1.824, 1.755, 1.719, 1.713]
+```
+
+Sample from `POST /v1/models/tinyllm:predict` with `{"prompt": "ROMEO:"}`:
+
+```
+So thou dence heast with the return.
+
+BRUTUS:
+Gentlementle me do drumbler's for
+```
+
+Load test, 1 replica with a 1-CPU limit, 4 concurrent clients, 50 new tokens per request:
+
+| | model time per request (server `predict_ms`) | p95 end to end | throughput |
+|---|---|---|---|
+| Default PyTorch threads | ~7,500 ms | requests time out | under 0.2 req/s |
+| `OMP_NUM_THREADS=1` | 112 ms (p95 138 ms) | 520 ms | 8.6 req/s |
+
+PyTorch starts one thread per node core, and the kernel throttles them all to the pod's 1-CPU limit. Matching the thread count to the limit made each request about 65x faster ([k8s/inferenceservice.yaml](k8s/inferenceservice.yaml)). End-to-end p95 is higher than model time because the single replica handles requests one at a time.
+
+HPA under sustained load:
+
+```
+cpu: 100%/60%  replicas=1
+cpu: 197%/60%  replicas=3
+cpu:  66%/60%  replicas=3
+```
 
 ## Run locally
 
@@ -32,7 +76,7 @@ Needs `uv`, Docker, kind, kubectl, helm.
 make setup test
 make train eval        # about 4 min on CPU; add --device mps on Apple Silicon
 make mlflow-ui         # http://localhost:5000
-make image kind-up deploy
+make image kind-up deploy   # deploy also runs the load-test gate
 ```
 
 `make deploy` prints a generated sample:

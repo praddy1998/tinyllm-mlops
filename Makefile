@@ -22,7 +22,7 @@ kind-up:
 	scripts/kind-up.sh
 
 deploy:
-	IMAGE=$(IMAGE) scripts/deploy.sh
+	IMAGE=$(IMAGE) LOADTEST=1 scripts/deploy.sh
 
 kind-down:
 	kind delete cluster --name tinyllm
