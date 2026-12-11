@@ -3,10 +3,10 @@ variable "region" {
   default = "us-east-1"
 }
 
-variable "github_repo" {
-  description = "owner/name of the GitHub repository allowed to publish"
+variable "github_sub_prefix" {
+  description = "OIDC sub prefix of the repo allowed to publish: gh api repos/OWNER/REPO/actions/oidc/customization/sub"
   type        = string
-  default     = "praddy1998/tinyllm-mlops"
+  default     = "repo:praddy1998@47966159/tinyllm-mlops@1492446910"
 }
 
 variable "budget_email" {
