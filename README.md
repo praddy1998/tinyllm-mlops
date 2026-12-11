@@ -26,6 +26,7 @@ flowchart LR
 | Quality gates | `tinyllm/evaluate.py` fails on validation-loss regression; `scripts/loadtest.py` fails on any error or p95 over 1500 ms |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
 | Kubernetes | KServe Standard mode on kind, HPA scaling 1-3 replicas at 60% CPU |
+| Monitoring | Prometheus PodMonitor on KServe metrics, Grafana dashboard for traffic, latency, replicas, CPU and throttling |
 | CI/CD | GitHub Actions: tests, train, eval gate, kind e2e with load test, publish |
 | Cloud | Terraform: S3 (versioned, private), ECR (immutable tags, scan on push), IAM role for GitHub OIDC, AWS Budget alert |
 | Security | No long-lived AWS keys; the publish role can only be assumed from `main` of this repo |
@@ -68,6 +69,25 @@ cpu: 197%/60%  replicas=3
 cpu:  66%/60%  replicas=3
 ```
 
+`kubectl port-forward` to a Service connects to one pod, so a load test through it keeps hitting the same replica even after HPA scales out. Clients inside the cluster are spread across all replicas.
+
+## Monitoring
+
+`make monitoring-up` installs kube-prometheus-stack into kind, a PodMonitor that scrapes KServe's `/metrics`, and a Grafana dashboard ([k8s/monitoring/](k8s/monitoring/)):
+
+| Panel | Query source |
+|---|---|
+| Requests per second | `request_predict_seconds_count` (KServe) |
+| Model latency p50 / p95 | `request_predict_seconds_bucket` (KServe) |
+| Replicas, current vs desired | kube-state-metrics HPA status |
+| CPU per pod against the 1-core limit | cAdvisor |
+| CPU throttled periods | cAdvisor CFS counters, the signal behind the thread fix above |
+
+```bash
+make monitoring-up
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80   # http://localhost:3000, dashboard "tinyllm serving"
+```
+
 ## Run locally
 
 Needs `uv`, Docker, kind, kubectl, helm.
@@ -104,7 +124,7 @@ Terraform state is local (`infra/terraform.tfstate`, gitignored). Set `create_gi
 ```
 tinyllm/     model, data, training, eval gate
 serve/       KServe predictor and Dockerfile
-k8s/         InferenceService with HPA
+k8s/         InferenceService with HPA, PodMonitor and Grafana dashboard
 scripts/     kind + KServe install, deploy and smoke test
 infra/       Terraform for AWS
 .github/     CI pipeline

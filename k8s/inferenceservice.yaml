@@ -15,6 +15,8 @@ spec:
       - name: kserve-container
         image: tinyllm:local
         imagePullPolicy: IfNotPresent
+        ports:
+          - {name: http1, containerPort: 8080, protocol: TCP}
         env:
           # PyTorch defaults to one thread per node core; above the CPU limit they get throttled.
           - {name: OMP_NUM_THREADS, value: "1"}

@@ -1,4 +1,5 @@
 import argparse
+import json
 
 import kserve
 import torch
@@ -21,6 +22,8 @@ class TinyLLM(kserve.Model):
         return True
 
     async def predict(self, payload, headers=None, response_headers=None):
+        if isinstance(payload, bytes):  # KServe passes the raw body when Content-Type is not JSON
+            payload = json.loads(payload)
         prompt = payload.get("prompt") or "\n"
         n = max(1, min(int(payload.get("max_new_tokens", 200)), MAX_NEW_TOKENS))
         temperature = max(0.05, float(payload.get("temperature", 0.8)))

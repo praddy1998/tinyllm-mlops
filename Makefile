@@ -1,7 +1,7 @@
 IMAGE ?= tinyllm:local
 REPO ?= praddy1998/tinyllm-mlops
 
-.PHONY: setup test train eval image kind-up deploy mlflow-ui infra-apply infra-destroy gh-vars kind-down
+.PHONY: setup test train eval image kind-up deploy monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
 
 setup:
 	uv sync --extra train
@@ -23,6 +23,9 @@ kind-up:
 
 deploy:
 	IMAGE=$(IMAGE) LOADTEST=1 scripts/deploy.sh
+
+monitoring-up:
+	scripts/monitoring-up.sh
 
 kind-down:
 	kind delete cluster --name tinyllm
