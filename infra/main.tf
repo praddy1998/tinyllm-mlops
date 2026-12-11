@@ -133,3 +133,41 @@ resource "aws_iam_role_policy" "github_publish" {
     ]
   })
 }
+
+# Read-only access to the published baseline model, for the eval gate on pull requests and main.
+resource "aws_iam_role" "github_read" {
+  name = "tinyllm-mlops-github-read"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Principal = { Federated = local.oidc_provider_arn }
+      Condition = {
+        StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
+        StringLike = {
+          "token.actions.githubusercontent.com:sub" = [
+            "${var.github_sub_prefix}:ref:refs/heads/main",
+            "${var.github_sub_prefix}:pull_request",
+          ]
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "github_read" {
+  role = aws_iam_role.github_read.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.artifacts.arn
+        Condition = { StringLike = { "s3:prefix" = ["models/latest/*"] } }
+      },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.artifacts.arn}/models/latest/*" },
+    ]
+  })
+}

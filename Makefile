@@ -44,5 +44,6 @@ infra-destroy:
 gh-vars:
 	gh variable set AWS_REGION -R $(REPO) -b "$$(terraform -chdir=infra output -raw region)"
 	gh variable set AWS_ROLE_ARN -R $(REPO) -b "$$(terraform -chdir=infra output -raw github_role_arn)"
+	gh variable set AWS_READ_ROLE_ARN -R $(REPO) -b "$$(terraform -chdir=infra output -raw github_read_role_arn)"
 	gh variable set MODEL_BUCKET -R $(REPO) -b "$$(terraform -chdir=infra output -raw bucket)"
 	gh variable set ECR_REPOSITORY_URL -R $(REPO) -b "$$(terraform -chdir=infra output -raw ecr_repository_url)"
