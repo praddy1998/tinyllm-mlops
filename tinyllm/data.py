@@ -1,17 +1,25 @@
+import hashlib
 import urllib.request
 from pathlib import Path
 
 import torch
 
 URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
+# Pins the dataset: a changed upstream file would silently change every model and the baseline comparison.
+SHA256 = "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed"
 
 
-def load_text(path="data/input.txt"):
+def load_text(path="data/input.txt", sha256=SHA256):
     p = Path(path)
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(URL, p)
-    return p.read_text()
+        tmp = p.with_suffix(".part")
+        urllib.request.urlretrieve(URL, tmp)
+        tmp.replace(p)
+    raw = p.read_bytes()
+    if sha256 and hashlib.sha256(raw).hexdigest() != sha256:
+        raise ValueError(f"{p} does not match the pinned SHA-256; delete it to download again")
+    return raw.decode()
 
 
 def splits(text, chars):

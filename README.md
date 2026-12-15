@@ -31,6 +31,7 @@ flowchart LR
 | CI/CD | GitHub Actions: tests, train, eval gate, kind e2e with load test, publish |
 | Cloud | Terraform: S3 (versioned, private), ECR (immutable tags, scan on push), IAM role for GitHub OIDC, AWS Budget alert |
 | Security | No long-lived AWS keys; the publish role can only be assumed from `main` of this repo |
+| Supply chain | The image that passed the kind load test is the one pushed to ECR (never rebuilt); dataset pinned by SHA-256; Dependabot for actions, uv, Docker and Terraform |
 
 ## Results
 
@@ -60,6 +61,8 @@ Load test, 1 replica with a 1-CPU limit, 4 concurrent clients, 50 new tokens per
 | Default PyTorch threads | ~7,500 ms | requests time out | under 0.2 req/s |
 | `OMP_NUM_THREADS=1` | 112 ms (p95 138 ms) | 520 ms | 8.6 req/s |
 
+Generation now uses a key/value cache (`TinyGPT.generate`), so each new token runs one position through the model instead of the whole context. On one CPU thread, at the production model size, 50 tokens dropped from 92 ms to 36 ms and 200 tokens from 604 ms to 135 ms. The table above predates the cache and has not been re-measured in kind yet.
+
 PyTorch starts one thread per node core, and the kernel throttles them all to the pod's 1-CPU limit. Matching the thread count to the limit made each request about 65x faster ([k8s/inferenceservice.yaml](k8s/inferenceservice.yaml)). End-to-end p95 is higher than model time because the single replica handles requests one at a time.
 
 HPA under sustained load:
@@ -83,6 +86,8 @@ cpu:  66%/60%  replicas=3
 | Replicas, current vs desired | kube-state-metrics HPA status |
 | CPU per pod against the 1-core limit | cAdvisor |
 | CPU throttled periods | cAdvisor CFS counters, the signal behind the thread fix above |
+
+Alert rules ([k8s/monitoring/alerts.yaml](k8s/monitoring/alerts.yaml)) fire on p95 over 1.5 s (the load-test budget), 10 minutes at the replica ceiling, sustained CPU throttling, and no predictor pod being scraped. Alertmanager is off in kind, so they show under Alerts in Prometheus.
 
 ```bash
 make monitoring-up

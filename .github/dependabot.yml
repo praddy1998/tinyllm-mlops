@@ -1,0 +1,15 @@
+# Weekly update PRs; each one has to pass the same train, eval and load-test gates as any other change.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: uv
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /serve
+    schedule: {interval: weekly}
+  - package-ecosystem: terraform
+    directory: /infra
+    schedule: {interval: weekly}

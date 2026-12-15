@@ -8,6 +8,7 @@ helm upgrade -i monitoring kube-prometheus-stack --repo https://prometheus-commu
   --set alertmanager.enabled=false \
   --set nodeExporter.enabled=false \
   --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues=false \
   --set prometheus.prometheusSpec.scrapeInterval=15s
 kubectl apply -f k8s/monitoring/
 
