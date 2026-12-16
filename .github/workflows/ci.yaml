@@ -27,7 +27,7 @@ jobs:
       - run: uv run pytest -q
       - name: Train
         run: uv run python -m tinyllm.train --steps 1500 --eval-every 250
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         if: vars.AWS_READ_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true
         with:
           role-to-assume: ${{ vars.AWS_READ_ROLE_ARN }}
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: image
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
