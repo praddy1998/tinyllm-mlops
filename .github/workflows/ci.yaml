@@ -37,7 +37,7 @@ jobs:
         run: aws s3 cp --recursive "s3://${{ vars.MODEL_BUCKET }}/models/latest/" artifacts/baseline
       - name: Eval gate
         run: uv run python -m tinyllm.evaluate --max-val-loss 2.0 --baseline-dir artifacts/baseline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: model
           path: artifacts/model
@@ -62,7 +62,7 @@ jobs:
       - name: Save tested image
         if: github.ref == 'refs/heads/main'
         run: docker save tinyllm:ci | gzip > image.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.ref == 'refs/heads/main'
         with:
           name: image
