@@ -1,0 +1,26 @@
+# In-cluster load test: calls the predictor Service, so traffic spreads across every replica
+# (kubectl port-forward pins one pod). Runs scripts/loadtest.py from a ConfigMap inside the serving image.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tinyllm-loadtest
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: loadtest
+          image: tinyllm:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/scripts/loadtest.py",
+                    "--url", "http://tinyllm-predictor.default.svc/v1/models/tinyllm:predict",
+                    "--duration", "150", "--concurrency", "8"]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+      volumes:
+        - name: scripts
+          configMap: {name: tinyllm-loadtest}

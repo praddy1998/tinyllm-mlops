@@ -4,9 +4,13 @@ import asyncio
 import kserve
 import torch
 from kserve.errors import InvalidInput
+from prometheus_client import Gauge
 
 from tinyllm import request
 from tinyllm.model import load
+
+# Requests inside predict right now, waiting or generating. KEDA scales the predictor on its sum across pods.
+INFLIGHT = Gauge("tinyllm_inflight_requests", "Predict requests in progress")
 
 
 class TinyLLM(kserve.Model):
@@ -22,6 +26,10 @@ class TinyLLM(kserve.Model):
         return True
 
     async def predict(self, payload, headers=None, response_headers=None):
+        with INFLIGHT.track_inprogress():
+            return await self._predict(payload)
+
+    async def _predict(self, payload):
         try:
             prompt, n, temperature = request.parse(payload)
         except ValueError as e:

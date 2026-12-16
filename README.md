@@ -9,7 +9,7 @@ flowchart LR
   A[Train<br/>PyTorch] --> B[MLflow<br/>params, loss, artifacts]
   B --> C{Eval gate<br/>val_loss < 2.0}
   C --> D[Docker image]
-  D --> E[KServe on kind<br/>HPA 1-3 replicas]
+  D --> E[KServe on kind<br/>KEDA 1-3 replicas]
   E --> F{Smoke + load gate<br/>p95 < 1500 ms}
   F -->|main only, GitHub OIDC| G[(S3<br/>model per commit)]
   F -->|main only, GitHub OIDC| H[(ECR<br/>image per commit)]
@@ -23,10 +23,10 @@ flowchart LR
 |---|---|
 | Training | 0.8M-parameter decoder-only transformer on Tiny Shakespeare, CPU, MPS or CUDA |
 | Experiment tracking | MLflow params, loss curves and model artifacts per run; CI keeps each run's MLflow store as the `mlflow` artifact for 30 days |
-| Quality gates | `tinyllm/evaluate.py` fails if val_loss is over 2.0 or worse than the published model by more than 0.05; `scripts/loadtest.py` fails on any error or p95 over 1500 ms |
+| Quality gates | `tinyllm/evaluate.py` fails if val_loss is over 2.0 or worse than the published model by more than 0.05; an in-cluster load test (`scripts/loadtest.py`) fails on any error, p95 over 1500 ms, or if KEDA never scales past one replica |
 | API guardrails | `tinyllm/request.py` validates every request and returns 400 with a reason; prompts capped at 4096 characters |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
-| Kubernetes | KServe Standard mode on kind, HPA scaling 1-3 replicas at 60% CPU |
+| Kubernetes | KServe Standard mode on kind; KEDA scales 1-3 replicas on requests in progress (about 2 per replica), read from Prometheus |
 | Monitoring | Prometheus PodMonitor on KServe metrics, Grafana dashboard for traffic, latency, replicas, CPU and throttling |
 | CI/CD | GitHub Actions: tests, train, eval gate, kind e2e with load test, publish |
 | Cloud | Terraform: S3 (versioned, private), ECR (immutable tags, scan on push), IAM role for GitHub OIDC, AWS Budget alert |
@@ -65,32 +65,27 @@ Generation now uses a key/value cache (`TinyGPT.generate`), so each new token ru
 
 PyTorch starts one thread per node core, and the kernel throttles them all to the pod's 1-CPU limit. Matching the thread count to the limit made each request about 65x faster ([k8s/inferenceservice.yaml](k8s/inferenceservice.yaml)). End-to-end p95 is higher than model time because the single replica handles requests one at a time.
 
-HPA under sustained load:
+## Autoscaling
 
-```
-cpu: 100%/60%  replicas=1
-cpu: 197%/60%  replicas=3
-cpu:  66%/60%  replicas=3
-```
+KEDA scales the predictor on `tinyllm_inflight_requests`, a gauge the predictor exports at `/metrics`: requests inside predict, waiting or generating. KServe turns `spec.predictor.autoScaling` in [k8s/inferenceservice.yaml](k8s/inferenceservice.yaml) into a KEDA ScaledObject, which targets about 2 in progress per replica. CPU was the earlier signal, but with one thread per pod it sits near 100% under any load, so it cannot tell 1 waiting request from 20.
 
-`kubectl port-forward` to a Service connects to one pod, so a load test through it keeps hitting the same replica even after HPA scales out. Clients inside the cluster are spread across all replicas.
+The load-test gate runs inside the cluster as a Job ([k8s/loadtest-job.yaml](k8s/loadtest-job.yaml)): 8 clients for 150 s against the predictor Service. It fails unless the predictor reached at least 2 ready replicas during the run. An earlier gate went through `kubectl port-forward`, which connects to one pod, so it kept hitting the same replica after a scale-out.
 
 ## Monitoring
 
-`make monitoring-up` installs kube-prometheus-stack into kind, a PodMonitor that scrapes KServe's `/metrics`, and a Grafana dashboard ([k8s/monitoring/](k8s/monitoring/)):
+`make kind-up` installs kube-prometheus-stack into kind (KEDA reads its metric from Prometheus), a PodMonitor that scrapes KServe's `/metrics`, and a Grafana dashboard ([k8s/monitoring/](k8s/monitoring/)):
 
 | Panel | Query source |
 |---|---|
 | Requests per second | `request_predict_seconds_count` (KServe) |
 | Model latency p50 / p95 | `request_predict_seconds_bucket` (KServe) |
-| Replicas, current vs desired | kube-state-metrics HPA status |
+| Replicas, current vs desired | kube-state-metrics status of the HPA that KEDA manages |
 | CPU per pod against the 1-core limit | cAdvisor |
 | CPU throttled periods | cAdvisor CFS counters, the signal behind the thread fix above |
 
 Alert rules ([k8s/monitoring/alerts.yaml](k8s/monitoring/alerts.yaml)) fire on p95 over 1.5 s (the load-test budget), 10 minutes at the replica ceiling, sustained CPU throttling, and no predictor pod being scraped. Alertmanager is off in kind, so they show under Alerts in Prometheus.
 
 ```bash
-make monitoring-up
 kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80   # http://localhost:3000, dashboard "tinyllm serving"
 ```
 
@@ -158,7 +153,7 @@ Terraform state is local (`infra/terraform.tfstate`, gitignored). Set `create_gi
 ```
 tinyllm/     model, data, training, eval gate
 serve/       KServe predictor and Dockerfile
-k8s/         InferenceService with HPA, PodMonitor and Grafana dashboard
+k8s/         InferenceService with KEDA autoscaling, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
 scripts/     kind + KServe install, deploy and smoke test
 infra/       Terraform for AWS
 .github/     CI pipeline
