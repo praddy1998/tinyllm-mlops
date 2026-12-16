@@ -69,7 +69,9 @@ PyTorch starts one thread per node core, and the kernel throttles them all to th
 
 KEDA scales the predictor on `tinyllm_inflight_requests`, a gauge the predictor exports at `/metrics`: requests inside predict, waiting or generating. KServe turns `spec.predictor.autoScaling` in [k8s/inferenceservice.yaml](k8s/inferenceservice.yaml) into a KEDA ScaledObject, which targets about 2 in progress per replica. CPU was the earlier signal, but with one thread per pod it sits near 100% under any load, so it cannot tell 1 waiting request from 20.
 
-The load-test gate runs inside the cluster as a Job ([k8s/loadtest-job.yaml](k8s/loadtest-job.yaml)): 8 clients for 150 s against the predictor Service. It fails unless the predictor reached at least 2 ready replicas during the run. An earlier gate went through `kubectl port-forward`, which connects to one pod, so it kept hitting the same replica after a scale-out.
+The load-test gate runs inside the cluster as a Job ([k8s/loadtest-job.yaml](k8s/loadtest-job.yaml)): 4 clients for 150 s against the predictor Service, the same load as the earlier gate. At about 2 requests per replica, that holds 2 replicas, and the gate fails unless the predictor reached at least 2 ready replicas during the run.
+
+With 8 clients, KEDA scaled to all 3 replicas and throughput rose from 8.6 to 12.2 req/s with no errors, but p95 was 2,011 ms. One pod carried all 8 clients for the first minute or so, while Prometheus scraped the gauge and KEDA polled it. Bursts larger than one pod can absorb need a higher `minReplicas`, or a faster KEDA polling interval. An earlier gate went through `kubectl port-forward`, which connects to one pod, so it kept hitting the same replica after a scale-out.
 
 ## Monitoring
 
