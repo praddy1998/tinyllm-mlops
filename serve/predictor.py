@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 
 import kserve
 import torch
@@ -27,7 +28,8 @@ class TinyLLM(kserve.Model):
             raise InvalidInput(str(e)) from None
         # The model only reads its last block_size tokens; characters outside the vocab are dropped.
         ids = [self.stoi[c] for c in prompt[-self.model.block_size:] if c in self.stoi] or [self.stoi["\n"]]
-        out = self.model.generate(torch.tensor([ids]), n, temperature)[0].tolist()
+        # Generation is CPU-bound; a worker thread keeps the event loop free for health checks and /metrics.
+        out = (await asyncio.to_thread(self.model.generate, torch.tensor([ids]), n, temperature))[0].tolist()
         return {"text": "".join(self.chars[i] for i in out[len(ids):])}
 
 

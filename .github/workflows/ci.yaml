@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# One run per branch at a time. Pull requests cancel stale runs; main queues them, so an older
+# build can never publish over a newer models/latest baseline.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   train-eval:
     runs-on: ubuntu-latest
@@ -52,6 +58,16 @@ jobs:
       - run: scripts/kind-up.sh
       - name: Deploy, smoke test and load-test gate
         run: IMAGE=tinyllm:ci LOADTEST=1 scripts/deploy.sh
+      # The image that passed the gates is the one that ships; publish never rebuilds it.
+      - name: Save tested image
+        if: github.ref == 'refs/heads/main'
+        run: docker save tinyllm:ci | gzip > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
 
   publish:
     needs: e2e-kind
@@ -61,11 +77,13 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: model
           path: artifacts/model
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -73,10 +91,12 @@ jobs:
       - name: Upload model to S3
         run: |
           aws s3 sync artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/${{ github.sha }}/"
-          aws s3 cp --recursive artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/latest/"
+          aws s3 sync --delete artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/latest/"
       - uses: aws-actions/amazon-ecr-login@v2
-      - name: Push image to ECR
+      - name: Push tested image to ECR
         run: |
           image="${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}"
-          docker build -t "$image" -f serve/Dockerfile .
+          gunzip -c image.tar.gz | docker load
+          docker tag tinyllm:ci "$image"
           docker push "$image"
+          echo "Pushed $(docker inspect -f '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_STEP_SUMMARY"
