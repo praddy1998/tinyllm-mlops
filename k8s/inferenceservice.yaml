@@ -4,13 +4,25 @@ metadata:
   name: tinyllm
   annotations:
     serving.kserve.io/deploymentMode: Standard
-    serving.kserve.io/autoscalerClass: hpa
+    # KServe generates a KEDA ScaledObject from spec.predictor.autoScaling.
+    serving.kserve.io/autoscalerClass: keda
 spec:
   predictor:
     minReplicas: 1
     maxReplicas: 3
-    scaleMetric: cpu
-    scaleTarget: 60
+    autoScaling:
+      metrics:
+        # Scale on requests in progress, about 2 per replica. CPU is pinned near 100% under any load
+        # with one thread per pod, so it cannot tell 1 queued request from 20.
+        - type: External
+          external:
+            metric:
+              backend: prometheus
+              serverAddress: http://prometheus-operated.monitoring.svc:9090
+              query: sum(tinyllm_inflight_requests{namespace="default", pod=~"tinyllm-predictor-.*"})
+            target:
+              type: Value
+              value: "2"
     containers:
       - name: kserve-container
         image: tinyllm:local

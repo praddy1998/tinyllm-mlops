@@ -16,11 +16,18 @@ spec:
           annotations:
             summary: tinyllm model p95 latency is over 1.5 s
         - alert: TinyLLMAtMaxReplicas
-          expr: kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="tinyllm-predictor"} >= kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler="tinyllm-predictor"}
+          expr: kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=~".*tinyllm-predictor"} >= kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler=~".*tinyllm-predictor"}
           for: 10m
           labels: {severity: warning}
           annotations:
             summary: tinyllm has run at its replica ceiling for 10 minutes; raise maxReplicas or add capacity
+        - alert: TinyLLMBacklog
+          # KEDA targets about 2 in progress per replica; at 3 replicas, over 9 means scaling has run out.
+          expr: sum(tinyllm_inflight_requests{namespace="default", pod=~"tinyllm-predictor-.*"}) > 9
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: over 9 tinyllm requests in progress for 5 minutes; KEDA is at its ceiling
         - alert: TinyLLMCPUThrottled
           # The signal behind the 65x thread fix: over a quarter of CFS periods throttled.
           expr: |

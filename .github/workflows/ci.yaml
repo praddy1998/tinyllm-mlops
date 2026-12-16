@@ -41,6 +41,17 @@ jobs:
         with:
           name: model
           path: artifacts/model
+      # Keeps the run's params, loss curves and logged model; download, unzip in the repo root, then `make mlflow-ui`.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mlflow
+          path: |
+            mlflow.db
+            mlruns/
+            mlartifacts/
+          if-no-files-found: warn
+          retention-days: 30
 
   e2e-kind:
     needs: train-eval
@@ -58,6 +69,27 @@ jobs:
       - run: scripts/kind-up.sh
       - name: Deploy, smoke test and load-test gate
         run: IMAGE=tinyllm:ci LOADTEST=1 scripts/deploy.sh
+      # SBOM of the exact image under test; publish attaches it to the image as a signed attestation.
+      - name: SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: tinyllm:ci
+          format: cyclonedx
+          output: sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json
+      # Vulnerability gate: fails on any CRITICAL finding that has a fixed version available.
+      - name: Vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: tinyllm:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       # The image that passed the gates is the one that ships; publish never rebuilds it.
       - name: Save tested image
         if: github.ref == 'refs/heads/main'
@@ -84,6 +116,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: image
+      - uses: actions/download-artifact@v4
+        with:
+          name: sbom
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -99,4 +135,16 @@ jobs:
           gunzip -c image.tar.gz | docker load
           docker tag tinyllm:ci "$image"
           docker push "$image"
-          echo "Pushed $(docker inspect -f '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_STEP_SUMMARY"
+          echo "IMAGE_DIGEST_REF=$(docker inspect -f '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
+      # Keyless signing with this workflow's GitHub OIDC identity; nothing to store or rotate.
+      - name: Sign image and attest SBOM
+        run: |
+          cosign sign --yes "$IMAGE_DIGEST_REF"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE_DIGEST_REF"
+      - name: Verify signature
+        run: |
+          cosign verify "$IMAGE_DIGEST_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yaml@refs/heads/main" \
+            > /dev/null
+          echo "Pushed and signed $IMAGE_DIGEST_REF" >> "$GITHUB_STEP_SUMMARY"
