@@ -22,7 +22,7 @@ flowchart LR
 | Area | How |
 |---|---|
 | Training | 0.8M-parameter decoder-only transformer on Tiny Shakespeare, CPU, MPS or CUDA |
-| Experiment tracking | MLflow params, loss curves and model artifacts per run |
+| Experiment tracking | MLflow params, loss curves and model artifacts per run; CI keeps each run's MLflow store as the `mlflow` artifact for 30 days |
 | Quality gates | `tinyllm/evaluate.py` fails if val_loss is over 2.0 or worse than the published model by more than 0.05; `scripts/loadtest.py` fails on any error or p95 over 1500 ms |
 | API guardrails | `tinyllm/request.py` validates every request and returns 400 with a reason; prompts capped at 4096 characters |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
@@ -31,7 +31,7 @@ flowchart LR
 | CI/CD | GitHub Actions: tests, train, eval gate, kind e2e with load test, publish |
 | Cloud | Terraform: S3 (versioned, private), ECR (immutable tags, scan on push), IAM role for GitHub OIDC, AWS Budget alert |
 | Security | No long-lived AWS keys; the publish role can only be assumed from `main` of this repo |
-| Supply chain | The image that passed the kind load test is the one pushed to ECR (never rebuilt); dataset pinned by SHA-256; Dependabot for actions, uv, Docker and Terraform |
+| Supply chain | The image that passed the kind load test is the one pushed to ECR (never rebuilt), after a Trivy gate on fixable CRITICAL vulnerabilities; it is signed keylessly with cosign and carries a signed CycloneDX SBOM; dataset pinned by SHA-256; Dependabot for actions, uv, Docker and Terraform |
 
 ## Results
 
@@ -143,7 +143,13 @@ make infra-apply               # S3, ECR, IAM OIDC role, $5 budget alert
 make gh-vars                   # writes the outputs into GitHub repository variables
 ```
 
-The publish job runs only on `main` and only after `AWS_ROLE_ARN` is set. Tear down with `make infra-destroy`.
+The publish job runs only on `main` and only after `AWS_ROLE_ARN` is set. To check a published image:
+
+```bash
+cosign verify <ecr-repo>@sha256:<digest> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/praddy1998/tinyllm-mlops/.github/workflows/ci.yaml@refs/heads/main
+``` Tear down with `make infra-destroy`.
 
 Terraform state is local (`infra/terraform.tfstate`, gitignored). Set `create_github_oidc_provider = false` if the account already has the GitHub OIDC provider.
 
