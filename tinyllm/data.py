@@ -1,4 +1,5 @@
 import hashlib
+import time
 import urllib.request
 from pathlib import Path
 
@@ -14,7 +15,14 @@ def load_text(path="data/input.txt", sha256=SHA256):
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".part")
-        urllib.request.urlretrieve(URL, tmp)
+        for attempt in range(5):  # raw.githubusercontent.com sometimes answers 503 under load
+            try:
+                urllib.request.urlretrieve(URL, tmp)
+                break
+            except OSError:
+                if attempt == 4:
+                    raise
+                time.sleep(2 ** attempt)
         tmp.replace(p)
     raw = p.read_bytes()
     if sha256 and hashlib.sha256(raw).hexdigest() != sha256:

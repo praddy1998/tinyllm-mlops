@@ -24,6 +24,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen --extra train
+      # The dataset is pinned by SHA-256 in tinyllm/data.py, so the cache never goes stale.
+      - uses: actions/cache@v4
+        with:
+          path: data/input.txt
+          key: tinyshakespeare-${{ hashFiles('tinyllm/data.py') }}
       - run: uv run pytest -q
       - name: Train
         run: uv run python -m tinyllm.train --steps 1500 --eval-every 250
