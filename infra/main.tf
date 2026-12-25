@@ -78,8 +78,9 @@ resource "aws_ecr_lifecycle_policy" "serve" {
   policy = jsonencode({
     rules = [{
       rulePriority = 1
-      description  = "keep last 3 images"
-      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 3 }
+      # Each image also stores a cosign signature and an SBOM attestation, so 12 artifacts is about 4 images.
+      description  = "keep last 12 artifacts"
+      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 12 }
       action       = { type = "expire" }
     }]
   })
