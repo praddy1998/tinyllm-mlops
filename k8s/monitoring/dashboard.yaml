@@ -194,6 +194,38 @@ data:
               "legendFormat": "{{pod}}"
             }
           ]
+        },
+        {
+          "id": 6,
+          "title": "Guardrail events",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 16
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (rail, action) (rate(tinyllm_guardrail_events_total[5m]))",
+              "legendFormat": "{{rail}} ({{action}})"
+            }
+          ]
         }
       ]
     }

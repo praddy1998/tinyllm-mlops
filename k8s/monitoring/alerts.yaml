@@ -37,6 +37,26 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: tinyllm pod {{ $labels.pod }} is CPU-throttled; check OMP_NUM_THREADS against the CPU limit
+        - alert: TinyLLMGuardrailBlocks
+          # Credentials or blocked terms keep arriving: a client is misusing the API or a leak is in progress.
+          expr: sum(increase(tinyllm_guardrail_events_total{action="block"}[15m])) > 5
+          labels: {severity: warning}
+          annotations:
+            summary: over 5 tinyllm requests blocked by guardrails in 15 minutes
+        - alert: TinyLLMPromptInjection
+          expr: sum(increase(tinyllm_guardrail_events_total{rail="prompt_injection"}[15m])) > 10
+          labels: {severity: info}
+          annotations:
+            summary: over 10 prompt-injection attempts in 15 minutes
+        - alert: TinyLLMDegenerateOutput
+          # Live quality signal: share of answers that loop, the drift the behavioural eval guards in CI.
+          expr: |
+            sum(rate(tinyllm_guardrail_events_total{rail="degenerate_output"}[30m]))
+              / sum(rate(request_predict_seconds_count{model_name="tinyllm"}[30m])) > 0.05
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: over 5% of tinyllm answers are loops; check the model version
         - alert: TinyLLMDown
           expr: absent(up{pod=~"tinyllm-predictor-.*"} == 1)
           for: 2m
