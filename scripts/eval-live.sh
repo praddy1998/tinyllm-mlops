@@ -4,6 +4,8 @@
 set -euo pipefail
 PROMPTFOO_VERSION="${PROMPTFOO_VERSION:-0.128.0}"
 export PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 PROMPTFOO_DISABLE_SHARING=1
+# In a terminal promptfoo waits for input after the run; CI mode and a closed stdin keep it non-interactive.
+export CI="${CI:-true}"
 
 if [ -z "${TINYLLM_URL:-}" ]; then
   kubectl port-forward svc/tinyllm-predictor 8081:80 >/dev/null &
@@ -15,7 +17,7 @@ fi
 
 status=0
 npx -y "promptfoo@$PROMPTFOO_VERSION" eval -c evals/promptfooconfig.yaml --no-cache --no-progress-bar \
-  --max-concurrency 2 -o promptfoo-results.json || status=$?
+  --max-concurrency 2 -o promptfoo-results.json </dev/null || status=$?
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f promptfoo-results.json ]; then
   node -e '
