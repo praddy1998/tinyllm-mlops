@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Loads the image into kind, deploys the InferenceService and runs a smoke test (and the load-test gate with LOADTEST=1).
+# Loads the image into kind, deploys the InferenceService and runs a smoke test.
+# With LOADTEST=1 it also runs the in-cluster load test and fails unless KEDA scaled the predictor out.
 set -euo pipefail
 CLUSTER="${CLUSTER:-tinyllm}"
 IMAGE="${IMAGE:-tinyllm:local}"
@@ -27,5 +28,26 @@ for i in $(seq 30); do
 done
 
 if [ "${LOADTEST:-0}" = 1 ]; then
-  python3 scripts/loadtest.py
+  # In-cluster load test through the Service, so KEDA scale-out actually spreads the load.
+  kubectl create configmap tinyllm-loadtest --from-file=scripts/loadtest.py --dry-run=client -o yaml | kubectl apply -f -
+  kubectl delete job tinyllm-loadtest --ignore-not-found --wait
+  sed "s|image: .*|image: $TAG|" k8s/loadtest-job.yaml | kubectl apply -f -
+
+  max=0
+  for _ in $(seq 72); do  # up to 6 minutes
+    r=$(kubectl get deploy tinyllm-predictor -o jsonpath='{.status.readyReplicas}')
+    [ "${r:-0}" -gt "$max" ] && max=${r:-0}
+    kubectl get job tinyllm-loadtest -o jsonpath='{.status.conditions[*].type}' | grep -qE 'Complete|Failed' && break
+    sleep 5
+  done
+  kubectl logs job/tinyllm-loadtest
+  kubectl get scaledobject,hpa 2>/dev/null || true
+  echo "max ready replicas during load: $max (need ${MIN_SCALED_REPLICAS:-2})"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { echo "### In-cluster load test"; echo; kubectl logs job/tinyllm-loadtest | grep '^|'; echo
+      echo "Max ready replicas during load: $max (gate: at least ${MIN_SCALED_REPLICAS:-2})"; echo; } >> "$GITHUB_STEP_SUMMARY"
+  fi
+
+  [ "$(kubectl get job tinyllm-loadtest -o jsonpath='{.status.succeeded}')" = 1 ] || { echo "load-test gate failed" >&2; exit 1; }
+  [ "$max" -ge "${MIN_SCALED_REPLICAS:-2}" ] || { echo "autoscaling gate failed: never scaled past $max replica(s)" >&2; exit 1; }
 fi

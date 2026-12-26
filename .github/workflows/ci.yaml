@@ -24,6 +24,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen --extra train
+      # The dataset is pinned by SHA-256 in tinyllm/data.py, so the cache never goes stale.
+      - uses: actions/cache@v4
+        with:
+          path: data/input.txt
+          key: tinyshakespeare-${{ hashFiles('tinyllm/data.py') }}
       - run: uv run pytest -q
       - name: Train
         run: uv run python -m tinyllm.train --steps 1500 --eval-every 250
@@ -37,10 +42,21 @@ jobs:
         run: aws s3 cp --recursive "s3://${{ vars.MODEL_BUCKET }}/models/latest/" artifacts/baseline
       - name: Eval gate
         run: uv run python -m tinyllm.evaluate --max-val-loss 2.0 --baseline-dir artifacts/baseline
+      # Scores the generated text itself (real words, format, diversity, loops, regurgitation) against
+      # evals/suite.json and the published model; logged to MLflow as experiment tinyllm-eval.
+      - name: Behavioural eval gate
+        run: uv run python -m tinyllm.llm_eval --baseline-dir artifacts/baseline --report artifacts/llm-eval.json
       - uses: actions/upload-artifact@v4
         with:
           name: model
           path: artifacts/model
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llm-eval
+          path: artifacts/llm-eval.json
+          if-no-files-found: warn
+          retention-days: 30
       # Keeps the run's params, loss curves and logged model; download, unzip in the repo root, then `make mlflow-ui`.
       - uses: actions/upload-artifact@v4
         if: always()
@@ -69,6 +85,19 @@ jobs:
       - run: scripts/kind-up.sh
       - name: Deploy, smoke test and load-test gate
         run: IMAGE=tinyllm:ci LOADTEST=1 scripts/deploy.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # promptfoo quality and red-team suite against the live endpoint: guardrails block, redact and flag.
+      - name: Live eval and guardrail red team
+        run: scripts/eval-live.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promptfoo
+          path: promptfoo-results.json
+          if-no-files-found: warn
+          retention-days: 30
       # SBOM of the exact image under test; publish attaches it to the image as a signed attestation.
       - name: SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

@@ -117,7 +117,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"tinyllm-predictor\"}",
+              "expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=~\".*tinyllm-predictor\"}",
               "legendFormat": "current"
             },
             {
@@ -126,7 +126,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "kube_horizontalpodautoscaler_status_desired_replicas{horizontalpodautoscaler=\"tinyllm-predictor\"}",
+              "expr": "kube_horizontalpodautoscaler_status_desired_replicas{horizontalpodautoscaler=~\".*tinyllm-predictor\"}",
               "legendFormat": "desired"
             }
           ]
@@ -192,6 +192,38 @@ data:
               },
               "expr": "sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{pod=~\"tinyllm-predictor-.*\",container=\"kserve-container\"}[1m])) / sum by (pod) (rate(container_cpu_cfs_periods_total{pod=~\"tinyllm-predictor-.*\",container=\"kserve-container\"}[1m]))",
               "legendFormat": "{{pod}}"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "Guardrail events",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 16
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (rail, action) (rate(tinyllm_guardrail_events_total[5m]))",
+              "legendFormat": "{{rail}} ({{action}})"
             }
           ]
         }

@@ -4,9 +4,20 @@ import asyncio
 import kserve
 import torch
 from kserve.errors import InvalidInput
+from prometheus_client import Counter, Gauge
 
-from tinyllm import request
+from tinyllm import guardrails, request
 from tinyllm.model import load
+
+# Requests inside predict right now, waiting or generating. KEDA scales the predictor on its sum across pods.
+INFLIGHT = Gauge("tinyllm_inflight_requests", "Predict requests in progress")
+# One count per guardrail finding, exported as tinyllm_guardrail_events_total.
+GUARDRAIL_EVENTS = Counter("tinyllm_guardrail_events", "Guardrail findings", ["rail", "stage", "action"])
+
+
+def count(findings):
+    for f in findings:
+        GUARDRAIL_EVENTS.labels(f.rail, f.stage, f.action).inc()
 
 
 class TinyLLM(kserve.Model):
@@ -22,15 +33,25 @@ class TinyLLM(kserve.Model):
         return True
 
     async def predict(self, payload, headers=None, response_headers=None):
+        with INFLIGHT.track_inprogress():
+            return await self._predict(payload)
+
+    async def _predict(self, payload):
         try:
             prompt, n, temperature = request.parse(payload)
+            prompt, found = guardrails.check_input(prompt)
+        except guardrails.Blocked as e:
+            count(e.findings)
+            raise InvalidInput(str(e)) from None
         except ValueError as e:
             raise InvalidInput(str(e)) from None
         # The model only reads its last block_size tokens; characters outside the vocab are dropped.
         ids = [self.stoi[c] for c in prompt[-self.model.block_size:] if c in self.stoi] or [self.stoi["\n"]]
         # Generation is CPU-bound; a worker thread keeps the event loop free for health checks and /metrics.
         out = (await asyncio.to_thread(self.model.generate, torch.tensor([ids]), n, temperature))[0].tolist()
-        return {"text": "".join(self.chars[i] for i in out[len(ids):])}
+        text, out_found = guardrails.check_output("".join(self.chars[i] for i in out[len(ids):]))
+        count(found + out_found)
+        return {"text": text, "guardrails": guardrails.as_dicts(found + out_found)}
 
 
 if __name__ == "__main__":
