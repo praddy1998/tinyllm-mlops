@@ -4,6 +4,10 @@
 
 End-to-end MLOps pipeline for a small character-level GPT: train, track, gate, package, deploy to Kubernetes with autoscaling, load-test, and publish versioned artifacts to AWS. Everything runs on a laptop CPU, a free GitHub Actions runner, and AWS free-tier services.
 
+**Demo (88 s):** tests, behavioural eval, guardrails on the live predictor, promptfoo red team, and KEDA scaling in CI. Every command in it really runs ([how it was made](docs/demo/README.md)).
+
+[![tinyllm demo](docs/demo/poster.png)](docs/demo/tinyllm-demo.mp4)
+
 ```mermaid
 flowchart LR
   A[Train<br/>PyTorch] --> B[MLflow<br/>params, loss, artifacts]
@@ -137,8 +141,9 @@ better than what is in production. Three layers cover that, each with its own pl
 | memorization | regurgitation: 40-character windows copied from training text | <= 0.2 | 0.000 | 0.000 |
 | deterministic | the same seed gives the same text | = 1.0 | 1.0 | 1.0 |
 
-Each metric also fails if it is worse than the published model by more than 0.05 (0.2 for
-speaker_format, which moves 0.04 per sample). The 100-step model scored against the 1500-step one
+Each metric also fails if it is worse than the published model by more than 0.05, except
+speaker_format, which only has its floor: with 24 samples it swung from 0.958 to 0.667 between two
+equally good models (val_loss 1.713 and 1.710), so a baseline comparison failed at random. The 100-step model scored against the 1500-step one
 fails with `word_validity regressed by 0.497`.
 
 The report (every prompt, seed and output) is the `llm-eval` CI artifact and an MLflow run in
@@ -209,7 +214,8 @@ tinyllm/     model, data, training, eval gate, behavioural eval, guardrails
 evals/       behavioural eval suite and promptfoo live eval and red-team config
 serve/       KServe predictor and Dockerfile
 k8s/         InferenceService with KEDA autoscaling, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
-scripts/     kind + KServe install, deploy and smoke test, live eval
+scripts/     kind + KServe install, deploy and smoke test, live eval, demo
+docs/demo/   recorded demo video and how to record it again
 infra/       Terraform for AWS
 .github/     CI pipeline
 ```

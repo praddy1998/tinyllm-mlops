@@ -20,8 +20,8 @@
     },
     "speaker_format": {
       "min": 0.5,
-      "max_regression": 0.2,
-      "why": "share of samples that open a new speaker turn (a NAME: line), the format the model was trained on. 24 samples, so one sample moves it by 0.04: wider regression tolerance"
+      "max_regression": null,
+      "why": "share of samples that open a new speaker turn (a NAME: line), the format the model was trained on. Absolute floor only: with 24 samples it swings between equally good models (0.667 vs 0.958 at val_loss 1.710 vs 1.713), so a baseline comparison fails at random"
     },
     "distinct_2": {
       "min": 0.7,

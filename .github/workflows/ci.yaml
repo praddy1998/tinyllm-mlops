@@ -21,8 +21,8 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --frozen --extra train
       # The dataset is pinned by SHA-256 in tinyllm/data.py, so the cache never goes stale.
       - uses: actions/cache@v4
@@ -32,7 +32,7 @@ jobs:
       - run: uv run pytest -q
       - name: Train
         run: uv run python -m tinyllm.train --steps 1500 --eval-every 250
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         if: vars.AWS_READ_ROLE_ARN != '' && github.event.pull_request.head.repo.fork != true
         with:
           role-to-assume: ${{ vars.AWS_READ_ROLE_ARN }}
@@ -46,11 +46,11 @@ jobs:
       # evals/suite.json and the published model; logged to MLflow as experiment tinyllm-eval.
       - name: Behavioural eval gate
         run: uv run python -m tinyllm.llm_eval --baseline-dir artifacts/baseline --report artifacts/llm-eval.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: model
           path: artifacts/model
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: llm-eval
@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       # Keeps the run's params, loss curves and logged model; download, unzip in the repo root, then `make mlflow-ui`.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mlflow
@@ -73,8 +73,8 @@ jobs:
     needs: train-eval
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: model
           path: artifacts/model
@@ -91,7 +91,7 @@ jobs:
       # promptfoo quality and red-team suite against the live endpoint: guardrails block, redact and flag.
       - name: Live eval and guardrail red team
         run: scripts/eval-live.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: promptfoo
@@ -106,7 +106,7 @@ jobs:
           image-ref: tinyllm:ci
           format: cyclonedx
           output: sbom.cdx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom.cdx.json
@@ -123,7 +123,7 @@ jobs:
       - name: Save tested image
         if: github.ref == 'refs/heads/main'
         run: docker save tinyllm:ci | gzip > image.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.ref == 'refs/heads/main'
         with:
           name: image
@@ -138,18 +138,18 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: model
           path: artifacts/model
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: image
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: sbom
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}

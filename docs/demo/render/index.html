@@ -1,0 +1,13 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="node_modules/asciinema-player/dist/bundle/asciinema-player.css">
+<style>html,body{margin:0;background:#121314;height:100%}#p{width:1280px;height:720px;display:flex;align-items:center;justify-content:center}</style>
+</head><body><div id="p"></div>
+<script src="node_modules/asciinema-player/dist/bundle/asciinema-player.min.js"></script>
+<script>
+fetch('../tinyllm-demo.cast').then(r=>r.text()).then(t=>{
+  window.player = AsciinemaPlayer.create({data: t}, document.getElementById('p'),
+    {fit:false, theme:'monokai', controls:false, autoPlay:false, terminalFontSize:'17.5px', terminalLineHeight:1.2, idleTimeLimit:3.5});
+  window.player.addEventListener('ended', ()=>{window.done=true});
+  window.ready=true;
+});
+</script></body></html>
