@@ -4,6 +4,10 @@
 
 End-to-end MLOps pipeline for a small character-level GPT: train, track, gate, package, deploy to Kubernetes with autoscaling, load-test, and publish versioned artifacts to AWS. Everything runs on a laptop CPU, a free GitHub Actions runner, and AWS free-tier services.
 
+**Demo (88 s):** tests, behavioural eval, guardrails on the live predictor, promptfoo red team, and KEDA scaling in CI. Every command in it really runs ([how it was made](docs/demo/README.md)).
+
+[![tinyllm demo](docs/demo/poster.png)](docs/demo/tinyllm-demo.mp4)
+
 ```mermaid
 flowchart LR
   A[Train<br/>PyTorch] --> B[MLflow<br/>params, loss, artifacts]
@@ -209,7 +213,8 @@ tinyllm/     model, data, training, eval gate, behavioural eval, guardrails
 evals/       behavioural eval suite and promptfoo live eval and red-team config
 serve/       KServe predictor and Dockerfile
 k8s/         InferenceService with KEDA autoscaling, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
-scripts/     kind + KServe install, deploy and smoke test, live eval
+scripts/     kind + KServe install, deploy and smoke test, live eval, demo
+docs/demo/   recorded demo video and how to record it again
 infra/       Terraform for AWS
 .github/     CI pipeline
 ```
