@@ -137,8 +137,9 @@ better than what is in production. Three layers cover that, each with its own pl
 | memorization | regurgitation: 40-character windows copied from training text | <= 0.2 | 0.000 | 0.000 |
 | deterministic | the same seed gives the same text | = 1.0 | 1.0 | 1.0 |
 
-Each metric also fails if it is worse than the published model by more than 0.05 (0.2 for
-speaker_format, which moves 0.04 per sample). The 100-step model scored against the 1500-step one
+Each metric also fails if it is worse than the published model by more than 0.05, except
+speaker_format, which only has its floor: with 24 samples it swung from 0.958 to 0.667 between two
+equally good models (val_loss 1.713 and 1.710), so a baseline comparison failed at random. The 100-step model scored against the 1500-step one
 fails with `word_validity regressed by 0.497`.
 
 The report (every prompt, seed and output) is the `llm-eval` CI artifact and an MLflow run in
