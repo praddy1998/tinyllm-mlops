@@ -43,3 +43,13 @@ def test_gate_regression_in_the_right_direction():
     # Better than the baseline is never a regression.
     _, failures = gate({"word_validity": 0.99, "repetition": 0.0}, SUITE, base)
     assert failures == []
+
+
+def test_null_max_regression_keeps_only_the_absolute_limit():
+    suite = {"max_regression": 0.05, "thresholds": {"speaker_format": {"min": 0.5, "max_regression": None}}}
+    # A large drop against the baseline passes while the absolute floor holds...
+    _, failures = gate({"speaker_format": 0.667}, suite, {"speaker_format": 0.958})
+    assert failures == []
+    # ...and the floor still fails.
+    _, failures = gate({"speaker_format": 0.4}, suite, {"speaker_format": 0.958})
+    assert [f.split()[0] for f in failures] == ["speaker_format"]

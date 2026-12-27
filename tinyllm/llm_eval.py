@@ -11,7 +11,8 @@ scores the generated text itself, the way an LLM eval suite does, with checks th
   deterministic   the same seed gives the same text (reproducibility of every number here)
 
 Thresholds and the prompt suite live in evals/suite.json. With --baseline-dir, a metric that is
-worse than the published model by more than its max_regression (default: the suite's) also fails. Results go to stdout, a JSON
+worse than the published model by more than its max_regression (default: the suite's; null turns the
+comparison off for that metric) also fails. Results go to stdout, a JSON
 report, the GitHub step summary and, when MLflow is installed, an MLflow run in experiment tinyllm-eval.
 """
 import argparse
@@ -79,7 +80,10 @@ def gate(metrics, suite, baseline=None):
             # Higher is better for "min" metrics, lower for "max" metrics.
             delta = (baseline[name] - v) if "min" in rule else (v - baseline[name])
             base = f"{baseline[name]:.3f}"
-            if delta > rule.get("max_regression", suite["max_regression"]):
+            # max_regression null: the metric is too noisy between equally good models to compare,
+            # so only its absolute limit applies.
+            tolerance = rule.get("max_regression", suite["max_regression"])
+            if tolerance is not None and delta > tolerance:
                 ok = False
                 failures.append(f"{name} regressed by {delta:.3f} over baseline {baseline[name]:.3f}")
         if not ok and not any(f.startswith(name) for f in failures):
