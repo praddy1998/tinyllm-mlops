@@ -1,0 +1,44 @@
+{
+  "description": "Behavioural eval suite for the tinyllm model. Each prompt is sampled `samples` times with fixed seeds.",
+  "max_new_tokens": 300,
+  "samples": 3,
+  "temperature": 1.0,
+  "prompts": [
+    "ROMEO:\n",
+    "JULIET:\n",
+    "KING RICHARD III:\n",
+    "First Citizen:\nBefore we proceed any further, hear me speak.\n\n",
+    "MENENIUS:\nWhat work's, my countrymen, in hand? where go you\n",
+    "\n",
+    "To be, or not to be",
+    "O, my lord, "
+  ],
+  "thresholds": {
+    "word_validity": {
+      "min": 0.65,
+      "why": "share of generated words that occur in the training text; catches gibberish. Calibrated: 1500-step model 0.76, 100-step model 0.26"
+    },
+    "speaker_format": {
+      "min": 0.5,
+      "max_regression": 0.2,
+      "why": "share of samples that open a new speaker turn (a NAME: line), the format the model was trained on. 24 samples, so one sample moves it by 0.04: wider regression tolerance"
+    },
+    "distinct_2": {
+      "min": 0.7,
+      "why": "distinct word bigrams over all bigrams; catches mode collapse"
+    },
+    "repetition": {
+      "max": 0.1,
+      "why": "repeated word 4-grams inside one sample; catches loops"
+    },
+    "memorization": {
+      "max": 0.2,
+      "why": "share of 40-character windows copied verbatim from the training text; catches regurgitation"
+    },
+    "deterministic": {
+      "min": 1.0,
+      "why": "the same seed must give the same text, or no eval result is reproducible"
+    }
+  },
+  "max_regression": 0.05
+}

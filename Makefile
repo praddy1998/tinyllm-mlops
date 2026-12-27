@@ -1,7 +1,7 @@
 IMAGE ?= tinyllm:local
 REPO ?= praddy1998/tinyllm-mlops
 
-.PHONY: setup test train eval image kind-up deploy monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
+.PHONY: setup test train eval eval-llm eval-live image kind-up deploy monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
 
 setup:
 	uv sync --extra train
@@ -14,6 +14,13 @@ train:
 
 eval:
 	uv run python -m tinyllm.evaluate
+
+eval-llm:
+	uv run python -m tinyllm.llm_eval
+
+# Needs `make deploy` first and Node 22+.
+eval-live:
+	scripts/eval-live.sh
 
 image:
 	docker build -t $(IMAGE) -f serve/Dockerfile .

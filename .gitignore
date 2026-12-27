@@ -9,3 +9,4 @@ infra/*.tfstate*
 infra/*.tfvars
 mlflow.db
 infra/tfplan
+promptfoo-results.json
