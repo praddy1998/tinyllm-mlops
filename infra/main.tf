@@ -79,9 +79,9 @@ resource "aws_ecr_lifecycle_policy" "serve" {
     rules = [{
       rulePriority = 1
       # Each image also stores a cosign signature and an SBOM attestation, so 12 artifacts is about 4 images.
-      description  = "keep last 12 artifacts"
-      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 12 }
-      action       = { type = "expire" }
+      description = "keep last 12 artifacts"
+      selection   = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 12 }
+      action      = { type = "expire" }
     }]
   })
 }
@@ -126,6 +126,8 @@ resource "aws_iam_role_policy" "github_publish" {
         Action = [
           "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload",
           "ecr:InitiateLayerUpload", "ecr:PutImage", "ecr:UploadLayerPart",
+          # Read layers back: cosign verify downloads the signature and attestation it just pushed.
+          "ecr:GetDownloadUrlForLayer",
         ]
         Resource = aws_ecr_repository.serve.arn
       },
