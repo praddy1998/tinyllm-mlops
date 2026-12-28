@@ -166,14 +166,19 @@ jobs:
           docker push "$image"
           echo "IMAGE_DIGEST_REF=$(docker inspect -f '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
       # Keyless signing with this workflow's GitHub OIDC identity; nothing to store or rotate.
+      # Classic storage: one .sig and one .att tag per image, each written once, which suits ECR's
+      # immutable tags. With cosign 3's default bundle format (a shared sha256-<digest> index that
+      # each signature rewrites, or registry referrers), verify on ECR found no signature.
       - name: Sign image and attest SBOM
         run: |
-          cosign sign --yes "$IMAGE_DIGEST_REF"
-          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE_DIGEST_REF"
-      - name: Verify signature
+          cosign sign --yes --new-bundle-format=false --use-signing-config=false "$IMAGE_DIGEST_REF"
+          cosign attest --yes --new-bundle-format=false --use-signing-config=false \
+            --type cyclonedx --predicate sbom.cdx.json "$IMAGE_DIGEST_REF"
+      - name: Verify signature and SBOM attestation
         run: |
-          cosign verify "$IMAGE_DIGEST_REF" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yaml@refs/heads/main" \
-            > /dev/null
-          echo "Pushed and signed $IMAGE_DIGEST_REF" >> "$GITHUB_STEP_SUMMARY"
+          cosign tree "$IMAGE_DIGEST_REF"   # what the registry holds for this image, for the log
+          identity=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
+                    --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yaml@refs/heads/main")
+          cosign verify "${identity[@]}" "$IMAGE_DIGEST_REF" > /dev/null
+          cosign verify-attestation "${identity[@]}" --type cyclonedx "$IMAGE_DIGEST_REF" > /dev/null
+          echo "Pushed, signed and attested $IMAGE_DIGEST_REF" >> "$GITHUB_STEP_SUMMARY"
