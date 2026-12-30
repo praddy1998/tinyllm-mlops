@@ -5,8 +5,8 @@ metadata:
   namespace: default
 spec:
   selector:
-    matchLabels:
-      serving.kserve.io/inferenceservice: tinyllm
+    matchExpressions:
+      - {key: serving.kserve.io/inferenceservice, operator: In, values: [tinyllm, tinyllm-canary]}
   podMetricsEndpoints:
     - port: http1
       path: /metrics

@@ -1,0 +1,25 @@
+# Production-like traffic through the Gateway while the canary is analysed. The decision comes from
+# Prometheus (tinyllm.canary), so this Job's own pass/fail is ignored.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tinyllm-canary-traffic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: traffic
+          image: tinyllm:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/scripts/loadtest.py", "--url", "GATEWAY_URL",
+                    "--duration", "DURATION", "--concurrency", "4", "--max-p95-ms", "1000000"]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+      volumes:
+        - name: scripts
+          configMap: {name: tinyllm-loadtest}

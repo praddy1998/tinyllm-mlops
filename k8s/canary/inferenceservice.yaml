@@ -1,0 +1,25 @@
+# The canary: one fixed replica next to stable `tinyllm`, receiving a weighted share of traffic.
+# No autoscaling, so its latency reflects the model and image, not a scaling decision.
+# scripts/canary.sh sets the image and, for the rollback drill, a lower CPU limit.
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: tinyllm-canary
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+    serving.kserve.io/autoscalerClass: external
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    containers:
+      - name: kserve-container
+        image: tinyllm:local
+        imagePullPolicy: IfNotPresent
+        ports:
+          - {name: http1, containerPort: 8080, protocol: TCP}
+        env:
+          - {name: OMP_NUM_THREADS, value: "1"}
+        resources:
+          requests: {cpu: 500m, memory: 512Mi}
+          limits: {cpu: "1", memory: 1Gi}

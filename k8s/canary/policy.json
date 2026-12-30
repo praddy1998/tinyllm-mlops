@@ -1,0 +1,8 @@
+{
+  "description": "Canary analysis: the canary is promoted only if every check passes; otherwise it is rolled back. Inconclusive (too few requests) counts as a failure.",
+  "min_requests": 30,
+  "max_error_rate_increase": 0.01,
+  "max_p95_ratio": 1.5,
+  "p95_slack_seconds": 0.2,
+  "max_degenerate_rate_increase": 0.05
+}
