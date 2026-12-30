@@ -32,7 +32,9 @@ spec:
     - backendRefs:
         - {name: tinyllm-predictor, port: 80, weight: $1}
 EOF
-    [ -n "${2:-}" ] && echo "        - {name: tinyllm-canary-predictor, port: 80, weight: $2}"
+    if [ -n "${2:-}" ]; then
+      echo "        - {name: tinyllm-canary-predictor, port: 80, weight: $2}"
+    fi
   } | kubectl apply -f -
   kubectl wait httproute/tinyllm --timeout=60s \
     --for=jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}'=True
@@ -63,7 +65,7 @@ kubectl -n envoy-gateway-system wait deploy --for=condition=Available --timeout=
 
 echo "== Deploy canary $TAG"
 manifest=$(sed "s|image: .*|image: $TAG|" k8s/canary/inferenceservice.yaml)
-[ -n "${CANARY_CPU_LIMIT:-}" ] && manifest=$(sed "s|limits: {cpu: \"1\"|limits: {cpu: $CANARY_CPU_LIMIT|; s|requests: {cpu: 500m|requests: {cpu: $CANARY_CPU_LIMIT|" <<<"$manifest")
+if [ -n "${CANARY_CPU_LIMIT:-}" ]; then manifest=$(sed "s|limits: {cpu: \"1\"|limits: {cpu: $CANARY_CPU_LIMIT|; s|requests: {cpu: 500m|requests: {cpu: $CANARY_CPU_LIMIT|" <<<"$manifest"); fi
 kubectl apply -f - <<<"$manifest"
 kubectl wait isvc/tinyllm-canary --for=condition=Ready --timeout=300s
 kubectl rollout status deploy/tinyllm-canary-predictor --timeout=300s
@@ -103,7 +105,9 @@ fi
 route 100
 kubectl delete isvc tinyllm-canary --wait=true
 echo "Decision: $decision. Stable runs $(kubectl get isvc tinyllm -o jsonpath='{.spec.predictor.containers[0].image}')"
-[ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "Decision: **$decision**${EXPECT:+ (expected: $EXPECT)}" >> "$GITHUB_STEP_SUMMARY"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  echo "Decision: **$decision**${EXPECT:+ (expected: $EXPECT)}" >> "$GITHUB_STEP_SUMMARY"
+fi
 
 if [ -n "${EXPECT:-}" ]; then
   [ "$decision" = "$EXPECT" ] || { echo "expected $EXPECT, got $decision" >&2; exit 1; }
