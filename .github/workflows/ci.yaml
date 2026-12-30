@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 # One run per branch at a time. Pull requests cancel stale runs; main queues them, so an older
-# build can never publish over a newer models/latest baseline.
+# build can never promote over a newer champion (models/latest is the champion's copy).
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -138,10 +138,19 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # The registry script and its standard-library Python module; checkout first, since it cleans the workspace.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            tinyllm
+            scripts
       - uses: actions/download-artifact@v8
         with:
           name: model
           path: artifacts/model
+      - uses: actions/download-artifact@v8
+        with:
+          name: llm-eval
       - uses: actions/download-artifact@v8
         with:
           name: image
@@ -153,24 +162,37 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Upload model to S3
-        run: |
-          aws s3 sync artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/${{ github.sha }}/"
-          aws s3 sync --delete artifacts/model "s3://${{ vars.MODEL_BUCKET }}/models/latest/"
       - uses: aws-actions/amazon-ecr-login@v2
+      # Tags are immutable, so a re-run of this job reuses the image it already pushed for this commit.
       - name: Push tested image to ECR
         run: |
-          image="${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}"
-          gunzip -c image.tar.gz | docker load
-          docker tag tinyllm:ci "$image"
-          docker push "$image"
-          echo "IMAGE_DIGEST_REF=$(docker inspect -f '{{index .RepoDigests 0}}' "$image")" >> "$GITHUB_ENV"
+          repo_url="${{ vars.ECR_REPOSITORY_URL }}"
+          image="$repo_url:${{ github.sha }}"
+          digest=$(aws ecr batch-get-image --repository-name "${repo_url#*/}" --image-ids imageTag=${{ github.sha }} \
+            --query 'images[0].imageId.imageDigest' --output text)
+          if [ "$digest" != None ] && [ -n "$digest" ]; then
+            echo "$image already pushed"
+          else
+            gunzip -c image.tar.gz | docker load
+            docker tag tinyllm:ci "$image"
+            docker push "$image"
+            digest=$(docker inspect -f '{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)
+          fi
+          echo "IMAGE_DIGEST_REF=$repo_url@$digest" >> "$GITHUB_ENV"
       # Keyless signing with this workflow's GitHub OIDC identity; nothing to store or rotate.
       # Classic storage: one .sig and one .att tag per image, each written once, which suits ECR's
       # immutable tags. With cosign 3's default bundle format (a shared sha256-<digest> index that
       # each signature rewrites, or registry referrers), verify on ECR found no signature.
       - name: Sign image and attest SBOM
         run: |
+          identity=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
+                    --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yaml@refs/heads/main")
+          # A re-run must not sign again: that rewrites the immutable .sig tag.
+          if cosign verify "${identity[@]}" "$IMAGE_DIGEST_REF" > /dev/null 2>&1 &&
+             cosign verify-attestation "${identity[@]}" --type cyclonedx "$IMAGE_DIGEST_REF" > /dev/null 2>&1; then
+            echo "already signed and attested"
+            exit 0
+          fi
           cosign sign --yes --new-bundle-format=false --use-signing-config=false "$IMAGE_DIGEST_REF"
           cosign attest --yes --new-bundle-format=false --use-signing-config=false \
             --type cyclonedx --predicate sbom.cdx.json "$IMAGE_DIGEST_REF"
@@ -182,3 +204,12 @@ jobs:
           cosign verify "${identity[@]}" "$IMAGE_DIGEST_REF" > /dev/null
           cosign verify-attestation "${identity[@]}" --type cyclonedx "$IMAGE_DIGEST_REF" > /dev/null
           echo "Pushed, signed and attested $IMAGE_DIGEST_REF" >> "$GITHUB_STEP_SUMMARY"
+      # Only a model whose image passed every gate and verifies becomes a registry version and the
+      # champion; models/latest/ (the PR baseline) is a copy of the champion.
+      - name: Register model and promote to champion
+        env:
+          MODEL_BUCKET: ${{ vars.MODEL_BUCKET }}
+        run: |
+          scripts/registry.sh publish "${{ github.sha }}" artifacts/model llm-eval.json "$IMAGE_DIGEST_REF" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          echo "Registered ${{ github.sha }} and promoted it to champion (s3://$MODEL_BUCKET/registry/)" >> "$GITHUB_STEP_SUMMARY"
