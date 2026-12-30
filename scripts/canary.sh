@@ -52,7 +52,12 @@ kind load docker-image "$TAG" --name "$CLUSTER"
 
 echo "== Gateway and resting route (100% stable)"
 kubectl apply -f k8s/canary/gateway.yaml
-kubectl wait gateway/tinyllm --for=condition=Programmed --timeout=180s
+kubectl wait gateway/tinyllm --for=condition=Programmed --timeout=180s || {
+  kubectl get gatewayclass eg -o jsonpath='{.status.conditions}{"\n"}'
+  kubectl get gateway tinyllm -o jsonpath='{.status}{"\n"}'
+  kubectl -n envoy-gateway-system get deploy,svc,pods
+  exit 1
+}
 kubectl -n envoy-gateway-system wait deploy --for=condition=Available --timeout=180s \
   -l gateway.envoyproxy.io/owning-gateway-name=tinyllm,gateway.envoyproxy.io/owning-gateway-namespace=default
 
