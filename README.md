@@ -126,7 +126,7 @@ kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80   # http://loc
 
 ## Eval and guardrails
 
-**Regression gate.** Every main build publishes its model to `s3://<bucket>/models/latest/`. The next build, on main or a pull request, downloads it through a read-only OIDC role and fails if the new model's val_loss is more than 0.05 worse. Both models are scored on the same fixed validation batches. The run summary shows the table:
+**Regression gate.** The current champion (see [Model registry](#model-registry)) is copied to `s3://<bucket>/models/latest/`. Every build, on main or a pull request, downloads it through a read-only OIDC role and fails if the new model's val_loss is more than 0.05 worse. Both models are scored on the same fixed validation batches. The run summary shows the table:
 
 | check | value | limit | result |
 |---|---|---|---|
@@ -145,6 +145,39 @@ A deliberately undertrained model (100 steps) fails it with +0.785.
 | 5000-character prompt | 400 `prompt is longer than 4096 characters` |
 
 Only the last 128 characters of a prompt reach the model, its context size.
+
+## Model registry
+
+Every model that passes every gate on `main`, and whose image is signed and verifies, becomes an
+immutable registry version and the `champion`. Nothing else can become champion: a build that fails
+signing or verification leaves the previous champion in place.
+
+```
+s3://<bucket>/registry/
+  versions/<commit>/model/            model.pt, config.json, vocab.json, metrics.json
+  versions/<commit>/model_card.json   lineage and evidence (below)
+  aliases/champion.json               current version, why, and the versions it replaced
+s3://<bucket>/models/latest/          copy of the champion: the baseline every PR is gated against
+```
+
+The model card records the commit, the dataset SHA-256, the training config, val_loss, the
+behavioural eval scores, the signed image digest and the CI run. Any served model can be traced back
+to exactly what produced it and the evidence it passed.
+
+| Task | Command |
+|---|---|
+| Show the champion and its history | `make registry-status` |
+| Roll back to the previous champion | `make registry-rollback REASON="p95 regression"` |
+| Read one version's model card | `aws s3 cp s3://<bucket>/registry/versions/<commit>/model_card.json -` |
+
+Promotion and rollback only move the alias, so both are instant and the previous model is always one
+command away. Re-running the publish job for a commit is safe: it reuses the pushed image, skips
+signing if the signature already verifies, and never overwrites a registered version.
+
+Why not the MLflow Model Registry: it has the same model (versions plus aliases) but needs a
+persistent tracking server and database. CI's MLflow store lives for one run, so the registry is the
+bucket itself, behind the same IAM roles. `tinyllm/registry.py` holds the logic, and
+`scripts/registry.sh` the S3 sync around it.
 
 ## LLMOps: behavioural evals, red team and guardrails
 
@@ -237,11 +270,11 @@ Terraform state is local (`infra/terraform.tfstate`, gitignored). Set `create_gi
 ## Layout
 
 ```
-tinyllm/     model, data, training, eval gate, behavioural eval, guardrails, canary analysis
+tinyllm/     model, data, training, eval gate, behavioural eval, guardrails, model registry, canary analysis
 evals/       behavioural eval suite and promptfoo live eval and red-team config
 serve/       KServe predictor and Dockerfile
 k8s/         InferenceService with KEDA autoscaling, canary Gateway and policy, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
-scripts/     kind + KServe install, deploy and smoke test, canary rollout, live eval, demo
+scripts/     kind + KServe install, deploy and smoke test, canary rollout, live eval, demo, model registry
 docs/demo/   recorded demo video and how to record it again
 infra/       Terraform for AWS
 .github/     CI pipeline
