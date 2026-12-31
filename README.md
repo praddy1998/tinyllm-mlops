@@ -15,8 +15,9 @@ flowchart LR
   C --> D[Docker image]
   D --> E[KServe on kind<br/>KEDA 1-3 replicas]
   E --> F{Smoke, load and<br/>promptfoo red-team gates}
-  F -->|main only, GitHub OIDC| G[(S3<br/>model per commit)]
-  F -->|main only, GitHub OIDC| H[(ECR<br/>image per commit)]
+  F --> K{Canary drills<br/>20% via Gateway API}
+  K -->|main only, GitHub OIDC| G[(S3<br/>model per commit)]
+  K -->|main only, GitHub OIDC| H[(ECR<br/>image per commit)]
   T[Terraform] -.provisions.-> G & H
   T -.-> I[IAM OIDC role<br/>+ $5 budget alert]
 ```
@@ -32,8 +33,9 @@ flowchart LR
 | API guardrails | `tinyllm/request.py` validates every request and returns 400 with a reason; prompts capped at 4096 characters. `tinyllm/guardrails.py` blocks credentials, redacts PII and flags prompt injection and looping output, on input and output |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
 | Kubernetes | KServe Standard mode on kind; KEDA scales 1-3 replicas on requests in progress (about 2 per replica), read from Prometheus |
+| Progressive delivery | Canary at 20% of traffic through a Gateway API HTTPRoute (Envoy Gateway), judged against stable in Prometheus on errors, p95 latency and degenerate output; promoted or rolled back automatically. CI proves both outcomes on every build |
 | Monitoring | Prometheus PodMonitor on KServe metrics, Grafana dashboard for traffic, latency, replicas, CPU, throttling and guardrail events |
-| CI/CD | GitHub Actions: tests, train, eval and behavioural gates, kind e2e with load test and promptfoo red team, publish |
+| CI/CD | GitHub Actions: tests, train, eval and behavioural gates, kind e2e with load test, promptfoo red team and canary drills, publish |
 | Cloud | Terraform: S3 (versioned, private), ECR (immutable tags, scan on push), IAM role for GitHub OIDC, AWS Budget alert |
 | Security | No long-lived AWS keys; the publish role can only be assumed from `main` of this repo |
 | Supply chain | The image that passed the kind load test is the one pushed to ECR (never rebuilt), after a Trivy gate on fixable CRITICAL vulnerabilities; it is signed keylessly with cosign and carries a signed CycloneDX SBOM; dataset pinned by SHA-256; Dependabot for actions, uv, Docker and Terraform |
@@ -77,6 +79,31 @@ KEDA scales the predictor on `tinyllm_inflight_requests`, a gauge the predictor 
 The load-test gate runs inside the cluster as a Job ([k8s/loadtest-job.yaml](k8s/loadtest-job.yaml)): 4 clients for 150 s against the predictor Service, the same load as the earlier gate. At about 2 requests per replica, that holds 2 replicas, and the gate fails unless the predictor reached at least 2 ready replicas during the run.
 
 With 8 clients, KEDA scaled to all 3 replicas and throughput rose from 8.6 to 12.2 req/s with no errors, but p95 was 2,011 ms. One pod carried all 8 clients for the first minute or so, while Prometheus scraped the gauge and KEDA polled it. Bursts larger than one pod can absorb need a higher `minReplicas`, or a faster KEDA polling interval. An earlier gate went through `kubectl port-forward`, which connects to one pod, so it kept hitting the same replica after a scale-out.
+
+## Canary rollout
+
+`scripts/canary.sh <image>` (or `make canary IMAGE=...`) rolls a new image out next to the running one:
+
+1. Deploys it as InferenceService `tinyllm-canary`: one fixed replica, no autoscaling ([k8s/canary/](k8s/canary/)).
+2. Shifts 20% of traffic to it with a weighted Gateway API HTTPRoute, served by Envoy Gateway, and sends 90 s of traffic through the Gateway.
+3. Compares canary with stable over that window in Prometheus (`tinyllm/canary.py`, limits in [k8s/canary/policy.json](k8s/canary/policy.json)):
+
+   | check | canary must be |
+   |---|---|
+   | requests | at least 30 on each side, or the result is inconclusive and counts as a failure |
+   | 5xx error rate | no more than 1 point above stable |
+   | p95 latency | no more than 1.5 × stable + 0.2 s |
+   | degenerate-output guardrail rate | no more than 5 points above stable: an online model-quality check, not only a systems one |
+
+4. Pass: stable takes the canary's image. Fail: all traffic returns to stable. Either way the canary is deleted.
+
+Why a Gateway: KServe's own `canaryTrafficPercent` only works in Serverless (Knative) mode. In Standard mode, weighted routing by the Gateway API gives an exact split regardless of replica counts, and is what Flagger and Argo Rollouts drive under the hood. The predictor exports `tinyllm_requests_total{code}` and the `tinyllm_request_seconds` histogram for the analysis.
+
+CI runs two drills on every build, after the load test and red team. The new image with a 100m CPU limit, a realistic misconfiguration, must be rolled back. The same image with normal resources must be promoted. Each writes its analysis table to the run summary. A drill that ends any other way fails the build, so the rollback path is tested as often as the happy path.
+
+Checked outside Kubernetes with two predictor containers scraped by Prometheus and an 80/20 split: a healthy canary was promoted (p95 0.10 s vs limit 2.40 s) and one limited to 0.1 CPU was rolled back (p95 7.8 s vs limit 2.11 s).
+
+Latency is measured end to end, queueing included. Stable carries most of the traffic, so under load it queues more, which favours the canary. The check catches a clearly slower canary, not one a few percent slower.
 
 ## Monitoring
 
@@ -243,11 +270,11 @@ Terraform state is local (`infra/terraform.tfstate`, gitignored). Set `create_gi
 ## Layout
 
 ```
-tinyllm/     model, data, training, eval gate, behavioural eval, guardrails, model registry
+tinyllm/     model, data, training, eval gate, behavioural eval, guardrails, model registry, canary analysis
 evals/       behavioural eval suite and promptfoo live eval and red-team config
 serve/       KServe predictor and Dockerfile
-k8s/         InferenceService with KEDA autoscaling, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
-scripts/     kind + KServe install, deploy and smoke test, live eval, demo, model registry
+k8s/         InferenceService with KEDA autoscaling, canary Gateway and policy, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
+scripts/     kind + KServe install, deploy and smoke test, canary rollout, live eval, demo, model registry
 docs/demo/   recorded demo video and how to record it again
 infra/       Terraform for AWS
 .github/     CI pipeline

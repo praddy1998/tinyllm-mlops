@@ -1,10 +1,11 @@
 import argparse
 import asyncio
+import time
 
 import kserve
 import torch
 from kserve.errors import InvalidInput
-from prometheus_client import Counter, Gauge
+from prometheus_client import Counter, Gauge, Histogram
 
 from tinyllm import guardrails, request
 from tinyllm.model import load
@@ -13,6 +14,15 @@ from tinyllm.model import load
 INFLIGHT = Gauge("tinyllm_inflight_requests", "Predict requests in progress")
 # One count per guardrail finding, exported as tinyllm_guardrail_events_total.
 GUARDRAIL_EVENTS = Counter("tinyllm_guardrail_events", "Guardrail findings", ["rail", "stage", "action"])
+# Request outcomes and latency, which canary analysis compares between stable and canary pods:
+# ok, invalid (400: bad or blocked input, the client's fault) and error (500: the model server's).
+REQUESTS = Counter("tinyllm_requests", "Predict requests by outcome", ["code"])
+LATENCY = Histogram("tinyllm_request_seconds", "Predict latency, including time queued",
+                    buckets=(0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8, 13, 20, 30))
+# Series exist at 0 from startup, so increase() over a window counts a fresh pod's first requests.
+for code in ("ok", "invalid", "error"):
+    REQUESTS.labels(code)
+GUARDRAIL_EVENTS.labels("degenerate_output", "output", "flag")
 
 
 def count(findings):
@@ -33,8 +43,18 @@ class TinyLLM(kserve.Model):
         return True
 
     async def predict(self, payload, headers=None, response_headers=None):
-        with INFLIGHT.track_inprogress():
-            return await self._predict(payload)
+        start, code = time.perf_counter(), "error"
+        try:
+            with INFLIGHT.track_inprogress():
+                out = await self._predict(payload)
+            code = "ok"
+            return out
+        except InvalidInput:
+            code = "invalid"
+            raise
+        finally:
+            REQUESTS.labels(code).inc()
+            LATENCY.observe(time.perf_counter() - start)
 
     async def _predict(self, payload):
         try:

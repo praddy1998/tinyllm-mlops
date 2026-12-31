@@ -1,0 +1,50 @@
+# Weighted traffic split for canary rollouts. KServe's canaryTrafficPercent needs Serverless
+# (Knative) mode; in Standard mode the split is a Gateway API HTTPRoute, served by Envoy Gateway.
+# scripts/canary.sh rewrites the route's weights; this is its resting state, all traffic to stable.
+# The proxy's Service is ClusterIP: kind has no load balancer, and with the default LoadBalancer
+# type the Gateway never gets an address, so it is never Programmed. Traffic comes from inside.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: cluster-ip
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eg
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: cluster-ip
+    namespace: envoy-gateway-system
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: tinyllm
+  namespace: default
+spec:
+  gatewayClassName: eg
+  listeners:
+    - {name: http, protocol: HTTP, port: 80}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: tinyllm
+  namespace: default
+spec:
+  parentRefs:
+    - name: tinyllm
+  rules:
+    - backendRefs:
+        - {name: tinyllm-predictor, port: 80, weight: 100}

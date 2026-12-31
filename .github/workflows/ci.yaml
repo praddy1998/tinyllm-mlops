@@ -98,6 +98,13 @@ jobs:
           path: promptfoo-results.json
           if-no-files-found: warn
           retention-days: 30
+      # Progressive delivery, both outcomes proved on every build: the new image as a canary at 20% of
+      # traffic through the Gateway, judged against stable in Prometheus. A CPU-starved canary (a
+      # realistic misconfiguration) must be rolled back; a healthy one must be promoted.
+      - name: Canary drill, broken canary is rolled back
+        run: CANARY_CPU_LIMIT=100m EXPECT=rollback TITLE="Canary drill - CPU-starved canary" scripts/canary.sh tinyllm:ci
+      - name: Canary drill, healthy canary is promoted
+        run: EXPECT=promote TITLE="Canary drill - healthy canary" scripts/canary.sh tinyllm:ci
       # SBOM of the exact image under test; publish attaches it to the image as a signed attestation.
       - name: SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
