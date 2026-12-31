@@ -5,9 +5,8 @@ from pathlib import Path
 
 import torch
 
-URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
-# Pins the dataset: a changed upstream file would silently change every model and the baseline comparison.
-SHA256 = "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed"
+from tinyllm.constants import DATASET_SHA256 as SHA256
+from tinyllm.constants import DATASET_URL as URL
 
 
 def load_text(path="data/input.txt", sha256=SHA256):

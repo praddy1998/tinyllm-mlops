@@ -1,7 +1,7 @@
 IMAGE ?= tinyllm:local
 REPO ?= praddy1998/tinyllm-mlops
 
-.PHONY: setup test train eval eval-llm eval-live image kind-up deploy monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
+.PHONY: setup test train eval eval-llm eval-live registry-status registry-rollback image kind-up deploy monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
 
 setup:
 	uv sync --extra train
@@ -21,6 +21,14 @@ eval-llm:
 # Needs `make deploy` first and Node 22+.
 eval-live:
 	scripts/eval-live.sh
+
+# Model registry in s3://<bucket>/registry/; needs AWS credentials with write access to the bucket.
+registry-status:
+	MODEL_BUCKET="$$(terraform -chdir=infra output -raw bucket)" scripts/registry.sh status
+
+# Points champion back at the version it replaced and copies it to models/latest/.
+registry-rollback:
+	MODEL_BUCKET="$$(terraform -chdir=infra output -raw bucket)" scripts/registry.sh rollback "$(REASON)"
 
 image:
 	docker build -t $(IMAGE) -f serve/Dockerfile .
