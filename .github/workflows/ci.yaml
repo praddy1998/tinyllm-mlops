@@ -85,7 +85,7 @@ jobs:
       - run: scripts/kind-up.sh
       - name: Deploy, smoke test and load-test gate
         run: IMAGE=tinyllm:ci LOADTEST=1 scripts/deploy.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       # promptfoo quality and red-team suite against the live endpoint: guardrails block, redact and flag.
