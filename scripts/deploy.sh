@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Loads the image into kind, deploys the InferenceService and runs a smoke test.
+# With GITOPS=1 the deploy goes through Argo CD (scripts/gitops-deploy.sh) instead of kubectl apply.
 # With LOADTEST=1 it also runs the in-cluster load test and fails unless KEDA scaled the predictor out.
 set -euo pipefail
 CLUSTER="${CLUSTER:-tinyllm}"
@@ -9,7 +10,12 @@ IMAGE="${IMAGE:-tinyllm:local}"
 TAG="${IMAGE%%:*}:$(docker image inspect -f '{{.Id}}' "$IMAGE" | cut -c8-19)"
 docker tag "$IMAGE" "$TAG"
 kind load docker-image "$TAG" --name "$CLUSTER"
-sed "s|image: .*|image: $TAG|" k8s/inferenceservice.yaml | kubectl apply -f -
+if [ "${GITOPS:-0}" = 1 ]; then
+  # Argo CD applies k8s/ from git at GITOPS_REVISION; this only chooses the image.
+  scripts/gitops-deploy.sh "$TAG" "${GITOPS_REVISION:-main}"
+else
+  sed "s|image: .*|image: $TAG|" k8s/inferenceservice.yaml | kubectl apply -f -
+fi
 kubectl wait isvc/tinyllm --for=condition=Ready --timeout=300s
 # The InferenceService stays Ready during a rollout; wait until old pods are gone.
 kubectl rollout status deploy/tinyllm-predictor --timeout=300s

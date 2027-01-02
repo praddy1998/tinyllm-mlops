@@ -13,7 +13,8 @@ flowchart LR
   A[Train<br/>PyTorch] --> B[MLflow<br/>params, loss, artifacts]
   B --> C{Eval gates<br/>val_loss + behavioural}
   C --> D[Docker image]
-  D --> E[KServe on kind<br/>KEDA 1-3 replicas]
+  D --> G2[Argo CD<br/>syncs k8s/ from git]
+  G2 --> E[KServe on kind<br/>KEDA 1-3 replicas]
   E --> F{Smoke, load and<br/>promptfoo red-team gates}
   F --> K{Canary drills<br/>20% via Gateway API}
   K -->|main only, GitHub OIDC| G[(S3<br/>model per commit)]
@@ -33,6 +34,7 @@ flowchart LR
 | API guardrails | `tinyllm/request.py` validates every request and returns 400 with a reason; prompts capped at 4096 characters. `tinyllm/guardrails.py` blocks credentials, redacts PII and flags prompt injection and looping output, on input and output |
 | Serving | Custom KServe predictor (`serve/predictor.py`), non-root container |
 | Kubernetes | KServe Standard mode on kind; KEDA scales 1-3 replicas on requests in progress (about 2 per replica), read from Prometheus |
+| GitOps | Argo CD syncs `k8s/` (Kustomize) from git at the commit under test, with automated sync, prune and self-heal; CI proves a manual change to the live InferenceService is reverted |
 | Progressive delivery | Canary at 20% of traffic through a Gateway API HTTPRoute (Envoy Gateway), judged against stable in Prometheus on errors, p95 latency and degenerate output; promoted or rolled back automatically. CI proves both outcomes on every build |
 | Monitoring | Prometheus PodMonitor on KServe metrics, Grafana dashboard for traffic, latency, replicas, CPU, throttling and guardrail events |
 | CI/CD | GitHub Actions: tests, train, eval and behavioural gates, kind e2e with load test, promptfoo red team and canary drills, publish |
@@ -79,6 +81,27 @@ KEDA scales the predictor on `tinyllm_inflight_requests`, a gauge the predictor 
 The load-test gate runs inside the cluster as a Job ([k8s/loadtest-job.yaml](k8s/loadtest-job.yaml)): 4 clients for 150 s against the predictor Service, the same load as the earlier gate. At about 2 requests per replica, that holds 2 replicas, and the gate fails unless the predictor reached at least 2 ready replicas during the run.
 
 With 8 clients, KEDA scaled to all 3 replicas and throughput rose from 8.6 to 12.2 req/s with no errors, but p95 was 2,011 ms. One pod carried all 8 clients for the first minute or so, while Prometheus scraped the gauge and KEDA polled it. Bursts larger than one pod can absorb need a higher `minReplicas`, or a faster KEDA polling interval. An earlier gate went through `kubectl port-forward`, which connects to one pod, so it kept hitting the same replica after a scale-out.
+
+## GitOps with Argo CD
+
+The serving stack's desired state is `k8s/` in git: [k8s/kustomization.yaml](k8s/kustomization.yaml) lists the InferenceService, PodMonitor, alert rules and Grafana dashboard. The Argo CD Application ([k8s/argocd/application.yaml](k8s/argocd/application.yaml)) keeps the cluster equal to it:
+
+| Setting | Effect |
+|---|---|
+| `automated` sync | a change merged to git is applied without anyone running kubectl |
+| `selfHeal` | a manual change to a tracked object is reverted to git |
+| `prune` | an object removed from git is deleted from the cluster |
+| `ServerSideApply` + `ServerSideDiff` | the diff comes from the API server's own dry run, so fields KServe's webhook fills in are not reported as drift |
+
+In CI, `scripts/argocd-up.sh` installs Argo CD v3.6.7 in the kind cluster, and the deploy goes through it (`GITOPS=1 scripts/deploy.sh`). The Application points at the pull request's own commit, so the manifests being reviewed are the ones deployed and load-tested. Then `scripts/gitops-drift-check.sh` changes `maxReplicas` on the live InferenceService by hand and fails unless Argo CD puts git's value back within 180 s.
+
+What stays outside Argo CD, by design: the load-test Job and the canary (its InferenceService, Gateway and route), which scripts create and delete. Canary promotion changes the Application's image rather than the live object, because self-heal would undo a direct patch. In a long-lived environment that promotion is a commit to the image tag in git, which Argo CD Image Updater can make. In CI the cluster lives for one run, so the image is set on the Application.
+
+```bash
+make argocd-up
+make deploy-gitops REVISION=<pushed branch or commit>   # default main
+kubectl -n argocd port-forward svc/argocd-server 8443:443   # UI; admin password printed by argocd-up
+```
 
 ## Canary rollout
 
@@ -239,6 +262,7 @@ make setup test
 make train eval        # about 4 min on CPU; add --device mps on Apple Silicon
 make mlflow-ui         # http://localhost:5000
 make image kind-up deploy   # deploy also runs the load-test gate
+# or through Argo CD, from git:  make argocd-up deploy-gitops
 ```
 
 `make deploy` prints a generated sample:
@@ -273,8 +297,8 @@ Terraform state is local (`infra/terraform.tfstate`, gitignored). Set `create_gi
 tinyllm/     model, data, training, eval gate, behavioural eval, guardrails, model registry, canary analysis
 evals/       behavioural eval suite and promptfoo live eval and red-team config
 serve/       KServe predictor and Dockerfile
-k8s/         InferenceService with KEDA autoscaling, canary Gateway and policy, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
-scripts/     kind + KServe install, deploy and smoke test, canary rollout, live eval, demo, model registry
+k8s/         Kustomize root synced by Argo CD (argocd/), InferenceService with KEDA autoscaling, canary Gateway and policy, in-cluster load-test Job, PodMonitor, alerts and Grafana dashboard
+scripts/     kind + KServe + Argo CD install, deploy (kubectl or GitOps) and smoke test, canary rollout, live eval, demo, model registry
 docs/demo/   recorded demo video and how to record it again
 infra/       Terraform for AWS
 .github/     CI pipeline
