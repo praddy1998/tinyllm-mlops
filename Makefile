@@ -1,7 +1,7 @@
 IMAGE ?= tinyllm:local
 REPO ?= praddy1998/tinyllm-mlops
 
-.PHONY: setup test train eval eval-llm eval-live registry-status registry-rollback canary image kind-up deploy monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
+.PHONY: setup test train eval eval-llm eval-live registry-status registry-rollback canary image kind-up argocd-up deploy deploy-gitops monitoring-up mlflow-ui infra-apply infra-destroy gh-vars kind-down
 
 setup:
 	uv sync --extra train
@@ -38,6 +38,13 @@ kind-up:
 
 deploy:
 	IMAGE=$(IMAGE) LOADTEST=1 scripts/deploy.sh
+
+argocd-up:
+	scripts/argocd-up.sh
+
+# Deploys through Argo CD from git (REVISION: a branch or commit that is pushed; default main).
+deploy-gitops:
+	IMAGE=$(IMAGE) GITOPS=1 GITOPS_REVISION=$(or $(REVISION),main) LOADTEST=1 scripts/deploy.sh
 
 # Canary rollout of $(IMAGE) against the deployed stable model; promotes or rolls back on its own.
 canary:

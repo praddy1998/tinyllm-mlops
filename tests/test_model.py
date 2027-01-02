@@ -66,3 +66,12 @@ def test_generate_long_prompt_and_cache_rebuild():
     m = tiny().eval()
     out = m.generate(torch.randint(10, (1, 30)), 25)  # prompt longer than block_size, many rebuilds
     assert out.shape == (1, 55)
+
+
+def test_seeded_generation_is_reproducible():
+    m = tiny().eval()
+    start = torch.zeros((1, 1), dtype=torch.long)
+    a = m.generate(start, 30, generator=torch.Generator().manual_seed(1))
+    b = m.generate(start, 30, generator=torch.Generator().manual_seed(1))
+    c = m.generate(start, 30, generator=torch.Generator().manual_seed(2))
+    assert torch.equal(a, b) and not torch.equal(a, c)

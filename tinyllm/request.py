@@ -5,7 +5,10 @@ MAX_NEW_TOKENS = 1000
 
 
 def parse(payload):
-    """Validates a predict request and returns (prompt, max_new_tokens, temperature). Raises ValueError."""
+    """Validates a predict request and returns (prompt, max_new_tokens, temperature, seed). Raises ValueError.
+
+    seed is optional: with one, the same model and request always give the same text (evals, debugging).
+    """
     if isinstance(payload, (bytes, str)):
         try:
             payload = json.loads(payload)
@@ -28,4 +31,8 @@ def parse(payload):
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0.05 <= t <= 5:
         raise ValueError("temperature must be a number from 0.05 to 5")
 
-    return prompt or "\n", n, float(t)
+    seed = payload.get("seed")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**63):
+        raise ValueError("seed must be a non-negative integer")
+
+    return prompt or "\n", n, float(t), seed

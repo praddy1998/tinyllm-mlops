@@ -1,0 +1,13 @@
+# Desired state of the serving stack, synced by Argo CD (k8s/argocd/application.yaml).
+# Not included: the load-test Job and everything under canary/, which scripts create and delete.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - inferenceservice.yaml
+  - monitoring/podmonitor.yaml
+  - monitoring/alerts.yaml
+  - monitoring/dashboard.yaml
+# The image is set per environment: the Application's kustomize.images, which the canary promotes.
+images:
+  - name: tinyllm
+    newTag: local

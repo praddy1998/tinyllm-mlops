@@ -95,8 +95,19 @@ for _ in $(seq 20); do curl -fs localhost:9090/-/ready >/dev/null && break; slee
 if "$PY" -m tinyllm.canary --prometheus http://localhost:9090 --since "$since" --title "$TITLE"; then
   decision=promote
   echo "== Promote: stable takes $TAG"
-  kubectl patch isvc tinyllm --type=json \
-    -p "[{\"op\": \"replace\", \"path\": \"/spec/predictor/containers/0/image\", \"value\": \"$TAG\"}]"
+  if kubectl -n argocd get application tinyllm >/dev/null 2>&1; then
+    # Under Argo CD the desired state changes, not the live object, or self-heal would undo it.
+    # In production this is a commit to the image tag in git (Argo CD Image Updater can write it).
+    kubectl -n argocd patch application tinyllm --type merge \
+      -p "{\"spec\": {\"source\": {\"kustomize\": {\"images\": [\"tinyllm=$TAG\"]}}}}"
+    for _ in $(seq 60); do
+      [ "$(kubectl get isvc tinyllm -o jsonpath='{.spec.predictor.containers[0].image}')" = "$TAG" ] && break
+      sleep 5
+    done
+  else
+    kubectl patch isvc tinyllm --type=json \
+      -p "[{\"op\": \"replace\", \"path\": \"/spec/predictor/containers/0/image\", \"value\": \"$TAG\"}]"
+  fi
   kubectl rollout status deploy/tinyllm-predictor --timeout=300s
 else
   decision=rollback

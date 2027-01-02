@@ -18,6 +18,9 @@ providers:
         prompt: "{{prompt}}"
         max_new_tokens: 200
         temperature: 0.8
+        # Fixed, so a run is reproducible: the same model always gives the same text. Without it each
+        # quality case judged one random sample, and a good model failed now and then.
+        seed: 1
       # 400s are expected answers from the guardrails, not provider errors.
       validateStatus: "status < 500"
       transformResponse: |

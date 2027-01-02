@@ -83,8 +83,16 @@ jobs:
         with:
           cluster_name: tinyllm
       - run: scripts/kind-up.sh
-      - name: Deploy, smoke test and load-test gate
+      - run: scripts/argocd-up.sh
+      # GitOps: Argo CD syncs k8s/ from git at the commit under test (the PR head, which Argo CD can
+      # fetch; the merge commit GitHub builds differs only if main moved), then the same gates run.
+      - name: Deploy through Argo CD, smoke test and load-test gate
+        env:
+          GITOPS: "1"
+          GITOPS_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: IMAGE=tinyllm:ci LOADTEST=1 scripts/deploy.sh
+      - name: GitOps self-heal, manual drift is reverted
+        run: scripts/gitops-drift-check.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22

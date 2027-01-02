@@ -1,0 +1,28 @@
+# Argo CD Application for the serving stack: k8s/ at a git revision, kept in sync automatically.
+# selfHeal reverts manual changes to tracked objects; prune deletes objects removed from git.
+# scripts/gitops-deploy.sh sets targetRevision (the commit under test in CI) and the image.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tinyllm
+  namespace: argocd
+  annotations:
+    # Compare with the API server's dry-run apply, so fields KServe's webhook defaults are not drift.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/praddy1998/tinyllm-mlops.git
+    targetRevision: main
+    path: k8s
+    kustomize:
+      images: ["tinyllm=tinyllm:local"]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [ServerSideApply=true]
+    retry:
+      limit: 5
+      backoff: {duration: 5s, factor: 2, maxDuration: 1m}

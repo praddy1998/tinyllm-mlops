@@ -58,7 +58,7 @@ class TinyLLM(kserve.Model):
 
     async def _predict(self, payload):
         try:
-            prompt, n, temperature = request.parse(payload)
+            prompt, n, temperature, seed = request.parse(payload)
             prompt, found = guardrails.check_input(prompt)
         except guardrails.Blocked as e:
             count(e.findings)
@@ -68,7 +68,8 @@ class TinyLLM(kserve.Model):
         # The model only reads its last block_size tokens; characters outside the vocab are dropped.
         ids = [self.stoi[c] for c in prompt[-self.model.block_size:] if c in self.stoi] or [self.stoi["\n"]]
         # Generation is CPU-bound; a worker thread keeps the event loop free for health checks and /metrics.
-        out = (await asyncio.to_thread(self.model.generate, torch.tensor([ids]), n, temperature))[0].tolist()
+        gen = torch.Generator().manual_seed(seed) if seed is not None else None
+        out = (await asyncio.to_thread(self.model.generate, torch.tensor([ids]), n, temperature, gen))[0].tolist()
         text, out_found = guardrails.check_output("".join(self.chars[i] for i in out[len(ids):]))
         count(found + out_found)
         return {"text": text, "guardrails": guardrails.as_dicts(found + out_found)}
