@@ -4,11 +4,12 @@ from tinyllm.request import MAX_PROMPT_CHARS, parse
 
 
 def test_defaults():
-    assert parse({}) == ("\n", 200, 0.8)
+    assert parse({}) == ("\n", 200, 0.8, None)
 
 
 def test_raw_json_body():
-    assert parse(b'{"prompt": "ROMEO:", "max_new_tokens": 5}') == ("ROMEO:", 5, 0.8)
+    assert parse(b'{"prompt": "ROMEO:", "max_new_tokens": 5}') == ("ROMEO:", 5, 0.8, None)
+    assert parse({"seed": 7})[3] == 7
 
 
 @pytest.mark.parametrize("payload", [
@@ -23,6 +24,10 @@ def test_raw_json_body():
     {"temperature": "hot"},
     {"temperature": 0},
     {"temperature": 99},
+    {"seed": -1},
+    {"seed": "7"},
+    {"seed": True},
+    {"seed": 1.5},
 ])
 def test_rejects_invalid(payload):
     with pytest.raises(ValueError):

@@ -169,6 +169,8 @@ A deliberately undertrained model (100 steps) fails it with +0.785.
 
 Only the last 128 characters of a prompt reach the model, its context size.
 
+An optional `"seed": <integer>` makes generation reproducible: the same model, prompt and seed always give the same text. The promptfoo live eval uses a fixed seed, so a run cannot fail on one unlucky sample.
+
 ## Model registry
 
 Every model that passes every gate on `main`, and whose image is signed and verifies, becomes an

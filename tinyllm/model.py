@@ -32,8 +32,10 @@ class TinyGPT(nn.Module):
         return logits, F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature=1.0):
+    def generate(self, idx, max_new_tokens, temperature=1.0, generator=None):
         """Samples tokens with a key/value cache, so each new token costs one position instead of the whole context.
+
+        Pass a seeded torch.Generator for reproducible output, independent of other requests and threads.
 
         When the cache reaches block_size it is rebuilt from the last block_size // 2 tokens, because positions
         are absolute and cannot slide. Inference only: dropout is not applied.
@@ -46,7 +48,7 @@ class TinyGPT(nn.Module):
             else:
                 logits, cache = self._forward_cached(idx[:, -1:], cache)
             probs = F.softmax(logits / temperature, dim=-1)
-            idx = torch.cat([idx, torch.multinomial(probs, 1)], dim=1)
+            idx = torch.cat([idx, torch.multinomial(probs, 1, generator=generator)], dim=1)
         return idx
 
     def _forward_cached(self, idx, cache):
